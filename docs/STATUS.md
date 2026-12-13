@@ -261,6 +261,31 @@ Changes (commit fb94515):
   time. On a flat test surface three scanners 3 m apart gave 1.4 times the rate of one; the
   cluster gives 2.4 times.
 
-Run `b787_h` (same fleet, corrected timing, cluster) is in progress. `eval/curve.py` now gives
-true coverage against mission time for a finished run, which is how the default mission length
-will be chosen.
+`eval/curve.py` gives true coverage against mission time for a finished run, which is how the
+default mission length will be chosen. Runs `b787_h`, `b787_i` and `b787_j` on this timing were
+stopped before they finished (see the next entry); none of their numbers are used.
+
+## Sun 2026-12-13 12:45: belly walk, a wall-time fix, clean-clone pass
+
+**Under-object walk (540debd, 49ab340).** In `b787_g` 65% of the missed surface was below
+z = 3.2 m and most of it faced down: the fuselage belly from x = -20 to 12 m was 54 to 100%
+missed, because no rover ever stood under it. Rovers with the low mount now drive under any
+raised part they fit beneath and look up, at stations at most 3.5 m apart. On a raised tube
+(`tube_new`, 2 rovers, no crane) the down-facing surface came out 99.2% covered at 3 mm, with
+0 collisions and the audit passing.
+
+**Wall-time fix (f592703).** Run `b787_j` reached 52 simulated minutes in 3 hours of wall time
+and was slowing down. A profile of the live controller showed all of it in the discovery
+clustering, which re-clustered every station's foreground points after each look-around
+(15 minutes per station by then). It now clusters connected cells of a 0.35 m grid and ignores
+points inside the box it has already accepted. The same step takes about a second. Mission
+time is not affected, only wall time. `b787_j` was stopped; `b787_k` is the same run on the fix.
+
+**Clean clone.** A fresh clone with only `requirements.txt` installed ran
+`./scan.sh box.stl` end to end: 77.5% at 3 mm (99.6% of the observable surface), RMS 0.55 mm,
+audit pass, 7.4 min mission, 336 s wall.
+
+**Checks.** 155 unit and compliance tests pass, ruff clean, import contracts 3 kept.
+
+**Open.** Default mission length and fleet (waiting on `b787_k`), README results block,
+`v-baseline` tag, Docker build test, demo video.
