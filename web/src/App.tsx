@@ -171,6 +171,7 @@ export default function App() {
         <div className="top-actions">
           <input ref={fileRef} type="file" multiple accept=".json,.ply" hidden onChange={(e) => e.target.files && void loadFromFiles([...e.target.files])} />
           <button className="btn" onClick={() => fileRef.current?.click()}>Open run files</button>
+          <a className="btn primary link-btn" href="/upload">Scan an STL</a>
         </div>
       </header>
 

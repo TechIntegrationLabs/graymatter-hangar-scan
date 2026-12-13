@@ -357,9 +357,14 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         raise HTTPException(404, "Not found.")
 
     @app.get("/{path:path}", include_in_schema=False)
-    def spa(path: str):
+    def spa(path: str, request: Request):
         if path.startswith(("api/", "runs/")) or path in ("api", "runs"):
             raise HTTPException(404, "Not found.")
+        # The upload page is the front door. The viewer opens for a run (?run=...), for the
+        # bundled sample (?sample=1) and for its own static files.
+        q = request.query_params
+        if path in ("upload", "upload/") or (path == "" and "run" not in q and "sample" not in q):
+            return FileResponse(fallback, media_type="text/html")
         if dist.is_dir():
             p = _safe_child(dist, path) if path else None
             if p:
