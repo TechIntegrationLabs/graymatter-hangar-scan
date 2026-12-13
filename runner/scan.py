@@ -1,6 +1,6 @@
 """Run orchestrator: sim + controller + evaluator + auditor, then merge report.json / replay.json.
 
-    python -m runner.scan <object.stl> --out <run_dir> [--seed 0] [--rovers 1] [--crane 0] [--no-eval]
+    python -m runner.scan <object.stl> --out <run_dir> [--seed 0] [--rovers N] [--crane 0|1] [--no-eval]
                           [--sim-module M] [--ctrl-module M]
 
 Only this process, the simulator, the evaluator and the auditor ever see the object path. The
@@ -227,6 +227,19 @@ def _decimate(events: list[dict], cap: int) -> list[dict]:
     return merged[:cap]
 
 
+def _fleet_defaults(repo_root: Path = REPO_ROOT) -> dict:
+    """Fleet size from config/fleet.yaml (falls back to one rover, no crane)."""
+    out = {"rovers": 1, "crane": 0}
+    try:
+        import yaml
+
+        d = yaml.safe_load((repo_root / "config" / "fleet.yaml").read_text(encoding="utf-8")) or {}
+        out.update({k: int(d[k]) for k in out if k in d})
+    except (OSError, ValueError, TypeError):
+        pass
+    return out
+
+
 def _normalise_timeline(events: list[dict], mast_z: float = 1.60) -> list[dict]:
     """Simulator timeline -> viewer events (type, t, unit, xyz, yaw; captures with duration + window)."""
     out, last = [], {}
@@ -448,8 +461,9 @@ def main(argv=None) -> int:
     ap.add_argument("object")
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--rovers", type=int, default=1)
-    ap.add_argument("--crane", type=int, default=0)
+    fleet = _fleet_defaults()
+    ap.add_argument("--rovers", type=int, default=fleet["rovers"], help="default from config/fleet.yaml")
+    ap.add_argument("--crane", type=int, default=fleet["crane"], help="default from config/fleet.yaml")
     ap.add_argument("--no-eval", action="store_true")
     ap.add_argument("--sim-module", default="sim.server")
     ap.add_argument("--ctrl-module", default="controller.main")

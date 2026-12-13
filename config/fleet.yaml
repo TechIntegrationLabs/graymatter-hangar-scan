@@ -1,0 +1,5 @@
+# The deployed fleet (single source of truth for the runner, the hosted app and the BOM).
+# Perception sensors counted against the 20-sensor limit: one Leica RTC per unit.
+# Survey spheres are passive targets and do not count.
+rovers: 6        # AgileX Ranger Mini 3.0, each with one Leica RTC500 on a fixed mast
+crane: 1         # hangar overhead crane carrying one inverted Leica RTC700
