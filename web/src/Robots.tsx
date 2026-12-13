@@ -20,7 +20,6 @@ const MAT = {
   leica: new THREE.MeshStandardMaterial({ color: "#f1f5f9", metalness: 0.1, roughness: 0.5 }),
   leicaBase: new THREE.MeshStandardMaterial({ color: "#334155", metalness: 0.2, roughness: 0.6 }),
   mirror: new THREE.MeshStandardMaterial({ color: "#22d3ee", metalness: 0.9, roughness: 0.2, emissive: "#0e7490", emissiveIntensity: 0.5 }),
-  crane: new THREE.MeshStandardMaterial({ color: "#f59e0b", metalness: 0.3, roughness: 0.5 }),
 };
 
 function geom(url: string): THREE.BufferGeometry {
@@ -116,7 +115,7 @@ export function RoverModel({ unit, run, ranger, leica }: { unit: UnitInfo; run: 
     <group ref={(g) => void (refs.current.root = g)}>
       <mesh ref={(m) => void (refs.current.ring = m)} position={[0, 0, 0.04]}>
         <ringGeometry args={[0.85, 1.0, 40]} />
-        <meshBasicMaterial color="#22d3ee" transparent opacity={0.85} depthWrite={false} side={THREE.DoubleSide} />
+        <meshBasicMaterial color={unit.color} transparent opacity={0.85} depthWrite={false} side={THREE.DoubleSide} />
       </mesh>
       <group position={[0, 0, ranger.base_link_height_m]} ref={(g) => void (refs.current.base = g)}>
         <mesh geometry={baseG} material={MAT.base} position={ranger.base_mesh_origin} castShadow />
@@ -147,23 +146,123 @@ export function RoverModel({ unit, run, ranger, leica }: { unit: UnitInfo; run: 
   );
 }
 
-export function CraneModel({ unit, run }: { unit: UnitInfo; run: Run }) {
-  const ref = useRef<THREE.Group>(null);
+// Crane geometry (metres). The bridge spans the hangar in Y and travels in X; the unit pose is the scanner
+// optical centre, which hangs HOOK_ABOVE_SCANNER below the hook block (RTC700 mounted upside down).
+const BRIDGE = { halfSpan: 35, beamZ: 20.6, beamH: 1.2, beamW: 0.5, beamGap: 0.9, trolleyZ: 21.5 };
+const MOUNT_ABOVE_OPTICAL = 0.145; // inverted: mount plane sits above the optical centre
+const HOOK_ABOVE_SCANNER = 0.9;
+
+export function CraneModel({ unit, run, leica }: { unit: UnitInfo; run: Run; leica: LeicaModel }) {
+  const refs = useRef<{
+    bridge: THREE.Group | null; trolley: THREE.Group | null; cable: THREE.Mesh | null; hook: THREE.Group | null;
+    plumb: THREE.Mesh | null; head: THREE.Group | null; upper: THREE.Group | null; mirror: THREE.Group | null; ring: THREE.Mesh | null;
+  }>({ bridge: null, trolley: null, cable: null, hook: null, plumb: null, head: null, upper: null, mirror: null, ring: null });
+  const spin = useRef(0);
   const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
   const track = run.tracks[unit.id];
-  useFrame(() => {
-    if (!ref.current || !track) return;
-    sampleTrack(track, clock.t, tmp);
-    ref.current.position.set(tmp.x, tmp.y, tmp.z);
+  const caps = useMemo(() => run.captures.filter((c) => c.unit === unit.id), [run, unit.id]);
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: unit.color, metalness: 0.3, roughness: 0.5 }), [unit.color]);
+  const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: "#64748b", metalness: 0.6, roughness: 0.4 }), []);
+  const ghost = useMemo(() => new THREE.MeshBasicMaterial({ color: unit.color, transparent: true, opacity: 0.28, depthWrite: false }), [unit.color]);
+
+  const lBase = geom(`${ASSET_BASE}/leica_rtc/rtc_base.glb`);
+  const lUpper = geom(`${ASSET_BASE}/leica_rtc/rtc_upper.glb`);
+  const lMirror = geom(`${ASSET_BASE}/leica_rtc/rtc_mirror.glb`);
+  const mirrorOrigin = leica.links.find((l) => l.name === "rtc_mirror")?.joint?.origin ?? [0, 0, leica.optical_centre_above_mount_m];
+
+  useFrame(({ camera }) => {
+    const r = refs.current;
+    if (!track || !r.head) return;
+    const t = clock.t;
+    sampleTrack(track, t, tmp);
+    const { x, y, z } = tmp;
+    if (r.bridge) r.bridge.position.x = x;
+    if (r.trolley) r.trolley.position.set(x, y, BRIDGE.trolleyZ);
+    const hookBottom = z + HOOK_ABOVE_SCANNER;
+    const hookTop = hookBottom + 0.4;
+    if (r.hook) r.hook.position.set(x, y, hookBottom);
+    if (r.cable) {
+      const len = Math.max(BRIDGE.trolleyZ - hookTop, 0.01);
+      r.cable.scale.y = len;
+      r.cable.position.set(x, y, hookTop + len / 2);
+    }
+    // inverted scanner: sensor frame = world rotated by pi about X, then the unit yaw about Z
+    r.head.position.set(x, y, z + MOUNT_ABOVE_OPTICAL);
+    r.head.rotation.set(Math.PI, 0, tmp.yaw, "ZYX");
+    if (r.plumb) {
+      r.plumb.scale.y = Math.max(z, 0.01);
+      r.plumb.position.set(x, y, z / 2);
+    }
+    let active: CaptureEv | null = null;
+    for (const c of caps) if (t >= c.t0 && t <= c.t1) { active = c; break; }
+    if (r.upper) {
+      if (active) spin.current = ((t - active.t0) / 3.0) * Math.PI * 2;
+      r.upper.rotation.z = spin.current;
+    }
+    if (r.mirror) r.mirror.rotation.y = active ? t * 60 : t * 0.5;
+    if (r.ring) {
+      const d = camera.position.distanceTo(r.ring.position.set(x, y, 0.04));
+      const k = Math.min(Math.max(d / 18, 1), 6);
+      r.ring.scale.set(k, k, 1);
+    }
   });
+
+  const half = BRIDGE.halfSpan;
+  const spanLen = half * 2;
   return (
-    <group ref={ref}>
-      <mesh material={MAT.crane}>
-        <boxGeometry args={[1.6, 1.6, 0.9]} />
+    <group>
+      {/* floor beacon + plumb line so the height of the hanging scanner is readable */}
+      <mesh ref={(m) => void (refs.current.ring = m)}>
+        <ringGeometry args={[0.85, 1.0, 40]} />
+        <meshBasicMaterial color={unit.color} transparent opacity={0.85} depthWrite={false} side={THREE.DoubleSide} />
       </mesh>
-      <mesh position={[0, 0, 0.9]} material={MAT.leica}>
-        <boxGeometry args={[0.15, 0.24, 0.23]} />
+      <mesh ref={(m) => void (refs.current.plumb = m)} rotation={[Math.PI / 2, 0, 0]} material={ghost}>
+        <cylinderGeometry args={[0.04, 0.04, 1, 6]} />
       </mesh>
+
+      {/* bridge: two girders spanning Y, end trucks, travels in X */}
+      <group ref={(g) => void (refs.current.bridge = g)}>
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[sx * BRIDGE.beamGap, 0, BRIDGE.beamZ]} material={mat}>
+            <boxGeometry args={[BRIDGE.beamW, spanLen, BRIDGE.beamH]} />
+          </mesh>
+        ))}
+        {[-1, 1].map((sy) => (
+          <mesh key={sy} position={[0, sy * (half + 0.2), BRIDGE.beamZ]} material={steel}>
+            <boxGeometry args={[BRIDGE.beamGap * 2 + 1.4, 1.4, 1.5]} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* trolley, hoist cable, hook block, bracket */}
+      <group ref={(g) => void (refs.current.trolley = g)}>
+        <mesh material={steel}>
+          <boxGeometry args={[BRIDGE.beamGap * 2 + 1.0, 1.6, 0.6]} />
+        </mesh>
+      </group>
+      <mesh ref={(m) => void (refs.current.cable = m)} rotation={[Math.PI / 2, 0, 0]} material={steel}>
+        <cylinderGeometry args={[0.03, 0.03, 1, 6]} />
+      </mesh>
+      <group ref={(g) => void (refs.current.hook = g)}>
+        <mesh position={[0, 0, 0.2]} material={mat}>
+          <boxGeometry args={[0.5, 0.4, 0.4]} />
+        </mesh>
+        {/* bracket from the hook block down to the scanner mount plane */}
+        <mesh position={[0, 0, -(HOOK_ABOVE_SCANNER - MOUNT_ABOVE_OPTICAL) / 2]} rotation={[Math.PI / 2, 0, 0]} material={steel}>
+          <cylinderGeometry args={[0.03, 0.03, HOOK_ABOVE_SCANNER - MOUNT_ABOVE_OPTICAL, 8]} />
+        </mesh>
+      </group>
+
+      {/* RTC700 hanging upside down at the unit pose (optical centre) */}
+      <group ref={(g) => void (refs.current.head = g)}>
+        <mesh geometry={lBase} material={MAT.leicaBase} />
+        <group ref={(g) => void (refs.current.upper = g)}>
+          <mesh geometry={lUpper} material={MAT.leica} />
+          <group position={mirrorOrigin} ref={(g) => void (refs.current.mirror = g)}>
+            <mesh geometry={lMirror} material={MAT.mirror} position={[0, 0, -mirrorOrigin[2]]} />
+          </group>
+        </group>
+      </group>
     </group>
   );
 }
@@ -175,7 +274,7 @@ export function Robots({ run, ranger, leica }: { run: Run; ranger: RangerModel |
     <>
       {run.units.map((u) =>
         u.kind === "crane" ? (
-          <CraneModel key={u.id} unit={u} run={run} />
+          leica ? <CraneModel key={u.id} unit={u} run={run} leica={leica} /> : null
         ) : ranger && leica ? (
           <RoverModel key={u.id} unit={u} run={run} ranger={ranger} leica={leica} />
         ) : null,

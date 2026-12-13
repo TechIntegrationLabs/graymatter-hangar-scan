@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useModels } from "./assets";
 import { sampleTrack, type Run, type Sample } from "./model";
-import { Cloud, Collisions, FovWedges, Floor, Hangar, Planned, Stations, Targets, Trails, UnitLabels } from "./Overlays";
+import { Cloud, Collisions, FovWedges, Floor, Hangar, Planned, Stations, TargetScans, Targets, Trails, UnitLabels } from "./Overlays";
 import { Robots } from "./Robots";
 import { clock, useStore } from "./store";
 
@@ -37,7 +37,9 @@ function CameraRig({ run }: { run: Run }) {
   const nonce = useStore((s) => s.camNonce);
   const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
   const prev = useRef(new THREE.Vector3());
-  const followUnit = run.units.find((u) => run.tracks[u.id])?.id;
+  const picked = useStore((s) => s.followUnit);
+  const followUnit = picked && run.tracks[picked] ? picked : run.units.find((u) => u.kind !== "crane" && run.tracks[u.id])?.id ?? run.units.find((u) => run.tracks[u.id])?.id;
+  const followZ = (tmp: Sample) => (run.units.find((u) => u.id === followUnit)?.kind === "crane" ? tmp.z : 0.9);
 
   useEffect(() => {
     const c = controls.current;
@@ -51,24 +53,26 @@ function CameraRig({ run }: { run: Run }) {
       c.target.set(0, 0, 0);
     } else if (preset === "follow" && followUnit) {
       sampleTrack(run.tracks[followUnit], clock.t, tmp);
-      c.target.set(tmp.x, tmp.y, 0.9);
-      camera.position.set(tmp.x - 5, tmp.y - 5, 3.5);
-      prev.current.set(tmp.x, tmp.y, 0.9);
+      const fz = followZ(tmp);
+      c.target.set(tmp.x, tmp.y, fz);
+      const k = run.units.find((u) => u.id === followUnit)?.kind === "crane" ? 2.2 : 1;
+      camera.position.set(tmp.x - 5 * k, tmp.y - 5 * k, fz + 2.6 * k);
+      prev.current.set(tmp.x, tmp.y, fz);
     }
     c.update();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset, nonce, run]);
+  }, [preset, nonce, run, followUnit]);
 
   useFrame(() => {
     const c = controls.current;
     if (!c || preset !== "follow" || !followUnit) return;
     sampleTrack(run.tracks[followUnit], clock.t, tmp);
-    const nx = tmp.x, ny = tmp.y;
-    const dx = nx - prev.current.x, dy = ny - prev.current.y;
-    camera.position.x += dx;
-    camera.position.y += dy;
-    c.target.set(nx, ny, 0.9);
-    prev.current.set(nx, ny, 0.9);
+    const nx = tmp.x, ny = tmp.y, nz = followZ(tmp);
+    camera.position.x += nx - prev.current.x;
+    camera.position.y += ny - prev.current.y;
+    camera.position.z += nz - prev.current.z;
+    c.target.set(nx, ny, nz);
+    prev.current.set(nx, ny, nz);
   });
   return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.12} maxDistance={260} minDistance={1.5} maxPolarAngle={Math.PI * 0.499 + 0.0} />;
 }
@@ -93,6 +97,7 @@ function World({ run }: { run: Run }) {
       <Planned run={run} />
       <Stations run={run} />
       <FovWedges run={run} />
+      <TargetScans run={run} />
       <Collisions run={run} />
       <UnitLabels run={run} />
       <CameraRig run={run} />

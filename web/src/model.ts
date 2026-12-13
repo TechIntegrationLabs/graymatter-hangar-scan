@@ -16,12 +16,26 @@ export interface UnitInfo {
   kind: string; // rover | crane | other
   product?: string;
   sensors: string[];
+  color: string; // blue / cyan / green / amber family, one per unit
 }
+
+/** Colour family for units: blue, cyan, green (rovers) and amber (crane). Never purple. */
+export const ROVER_COLORS = ["#22d3ee", "#3b82f6", "#22c55e", "#14b8a6", "#60a5fa", "#84cc16", "#38bdf8", "#4ade80", "#2dd4bf", "#a3e635"];
+export const CRANE_COLORS = ["#f59e0b", "#fb923c", "#fbbf24"];
 
 export interface PlannedPath {
   unit: string;
   t: number;
-  pts: [number, number][];
+  pts: Num3[]; // rover waypoints sit on the floor (z = 0.1), crane legs carry their real height
+  crane: boolean;
+}
+
+export interface TargetScan {
+  unit: string;
+  sensor: string;
+  t0: number;
+  t1: number;
+  n?: number;
 }
 
 export interface Station {
@@ -29,6 +43,7 @@ export interface Station {
   t: number;
   pos: Num3;
   sigma_mm?: number;
+  height: number; // world z of the sensor at the station (1.6 m rover, hang height for the crane)
 }
 
 export interface CaptureEv {
@@ -45,6 +60,7 @@ export interface CaptureEv {
   el1: number;
   n?: number;
   purpose?: string;
+  inverted: boolean; // scanner hangs upside down (crane): sensor frame = world rotated by pi about X
 }
 
 export interface CollisionEv {
@@ -58,8 +74,9 @@ export interface CollisionEv {
 
 export interface LogEvent {
   t: number;
-  kind: "capture" | "station" | "collision" | "safety" | "path" | "info";
+  kind: "capture" | "station" | "collision" | "safety" | "path" | "scan" | "info";
   text: string;
+  unit?: string;
   ref?: number;
 }
 
@@ -75,6 +92,9 @@ export interface Run {
   planned: PlannedPath[];
   stations: Station[];
   captures: CaptureEv[];
+  targetScans: TargetScan[];
+  /** Last time each unit did anything (pose, capture): its own mission time as seen in the replay. */
+  unitTime: Record<string, number>;
   collisions: CollisionEv[];
   targets: Target[];
   targetDiameter: number;
@@ -216,7 +236,7 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
   // ---- units
   const unitMap = new Map<string, UnitInfo>();
   const addUnit = (id: string, kind?: string, product?: string, sensors?: unknown) => {
-    const u = unitMap.get(id) ?? { id, kind: "rover", sensors: [] };
+    const u = unitMap.get(id) ?? { id, kind: "rover", sensors: [], color: "" };
     if (kind) u.kind = String(kind);
     if (product) u.product = String(product);
     if (Array.isArray(sensors)) u.sensors = sensors.map(String);
@@ -275,6 +295,14 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
   }
   if (Object.keys(tracks).length === 0) notes.push("No pose events in timeline: robots are not animated.");
 
+  // assign colours: rovers cycle through the blue/cyan/green family, the crane is amber
+  {
+    let ri = 0, ci = 0;
+    for (const u of unitMap.values()) {
+      u.color = u.kind === "crane" ? CRANE_COLORS[ci++ % CRANE_COLORS.length] : ROVER_COLORS[ri++ % ROVER_COLORS.length];
+    }
+  }
+
   const trackAt = (unit: string, t: number): Sample | null => {
     const tr = tracks[unit] ?? Object.values(tracks)[0];
     if (!tr) return null;
@@ -293,21 +321,29 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
       const wp = asArray(e.waypoints ?? e.path);
       const pts = wp
         .filter((w) => Array.isArray(w) && isNum(w[0]) && isNum(w[1]))
-        .map((w) => [w[0], w[1]] as [number, number]);
+        .map((w) => [w[0], w[1], 0.1] as Num3);
       if (pts.length >= 2) {
-        planned.push({ unit: evUnit(e), t, pts });
-        events.push({ t, kind: "path", text: `${evUnit(e)} planned path, ${pts.length} waypoints${isNum(e.length_m) ? `, ${e.length_m.toFixed(1)} m` : ""}` });
+        planned.push({ unit: evUnit(e), t, pts, crane: false });
+        events.push({ t, kind: "path", unit: evUnit(e), text: `${evUnit(e)} planned path, ${pts.length} waypoints${isNum(e.length_m) ? `, ${e.length_m.toFixed(1)} m` : ""}` });
+      }
+    } else if (k === "crane_path") {
+      const pts = asArray(e.legs)
+        .filter((w) => Array.isArray(w) && isNum(w[0]) && isNum(w[1]))
+        .map((w) => [w[0], w[1], num(w[2], 18)] as Num3);
+      if (pts.length >= 2) {
+        planned.push({ unit: evUnit(e), t, pts, crane: true });
+        events.push({ t, kind: "path", unit: evUnit(e), text: `${evUnit(e)} planned crane path, ${pts.length} legs` });
       }
     } else if (k === "station") {
       const pos = posOfMatrix(e.T) ?? xyzOf(e);
       if (pos) {
-        stations.push({ unit: evUnit(e), t, pos, sigma_mm: isNum(e.sigma_pos_m) ? e.sigma_pos_m * 1000 : undefined });
-        events.push({ t, kind: "station", text: `${evUnit(e)} station localised${isNum(e.targets) ? ` (${e.targets} targets)` : ""}`, ref: stations.length - 1 });
+        stations.push({ unit: evUnit(e), t, pos, sigma_mm: isNum(e.sigma_pos_m) ? e.sigma_pos_m * 1000 : undefined, height: pos[2] });
+        events.push({ t, kind: "station", unit: evUnit(e), text: `${evUnit(e)} station localised${isNum(e.targets) ? ` (${e.targets} targets)` : ""}`, ref: stations.length - 1 });
       }
     } else if (k === "capture") {
       planCaps.push(e);
     } else if (k === "safety") {
-      events.push({ t: num(e.t, t), kind: "safety", text: `${evUnit(e)} safety: ${String(e.message ?? e.kind ?? "")}` });
+      events.push({ t: num(e.t, t), kind: "safety", unit: evUnit(e), text: `${evUnit(e)} safety: ${String(e.message ?? e.kind ?? "")}` });
     } else if (k === "resection_failed") {
       events.push({ t, kind: "info", text: `${evUnit(e)} resection failed${e.message ? `: ${e.message}` : ""}` });
     } else if (k === "finish") {
@@ -361,6 +397,7 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
       if (s) pos = [s.x, s.y, s.z + 1.6];
     }
     captures.push({
+      inverted: unitMap.get(unit)?.kind === "crane",
       id: pid,
       unit,
       sensor: String(e?.sensor_id ?? e?.sensor ?? match?.sensor ?? ""),
@@ -372,7 +409,7 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
       az1,
       el0,
       el1,
-      n: isNum(e?.n) ? e.n : isNum(match?.n) ? match.n : undefined,
+      n: isNum(e?.n_points) ? e.n_points : isNum(e?.n) ? e.n : isNum(match?.n) ? match.n : undefined,
       purpose: match?.purpose ? String(match.purpose) : undefined,
     });
   });
@@ -381,6 +418,7 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     events.push({
       t: c.t0,
       kind: "capture",
+      unit: c.unit,
       text: `${c.unit} capture${c.sensor ? ` (${c.sensor})` : ""}${c.n !== undefined ? `, ${c.n.toLocaleString()} pts` : ""}`,
       ref: i,
     }),
@@ -404,8 +442,26 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     return { id: i, t, a, b, message: String(e?.message ?? ""), pos };
   });
   collisions.forEach((c, i) =>
-    events.push({ t: c.t, kind: "collision", text: `Collision: ${c.a} vs ${c.b}${c.message ? ` (${c.message})` : ""}`, ref: i }),
+    events.push({ t: c.t, kind: "collision", unit: [...unitMap.keys()].find((id) => c.a.includes(id) || c.b.includes(id)), text: `Collision: ${c.a} vs ${c.b}${c.message ? ` (${c.message})` : ""}`, ref: i }),
   );
+
+  // ---- target scans (survey sphere resection before a capture)
+  const targetScans: TargetScan[] = timeline
+    .filter((e) => evType(e) === "target_scan" && isNum(e?.t))
+    .map((e) => {
+      const t1 = e.t as number;
+      return {
+        unit: evUnit(e),
+        sensor: String(e?.sensor_id ?? ""),
+        t0: Math.min(isNum(e?.t_start) ? e.t_start : t1 - 10, t1),
+        t1,
+        n: isNum(e?.n) ? e.n : undefined,
+      };
+    })
+    .sort((a, b) => a.t0 - b.t0);
+  for (const s of targetScans) {
+    events.push({ t: s.t0, kind: "scan", unit: s.unit, text: `${s.unit} survey target scan${s.n !== undefined ? `, ${s.n} targets` : ""}` });
+  }
 
   // ---- targets
   const tg = replay.targets ?? {};
@@ -413,6 +469,11 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     .map((x, i) => ({ id: String(x?.id ?? `T${i}`), xyz: xyzOf(x) as Num3 }))
     .filter((x) => x.xyz);
   const targetDiameter = num(tg.diameter_m, 0.145);
+
+  // ---- per-unit time: last thing each unit did
+  const unitTime: Record<string, number> = {};
+  for (const tr of Object.values(tracks)) unitTime[tr.unit] = tr.t[tr.t.length - 1] ?? 0;
+  for (const c of captures) unitTime[c.unit] = Math.max(unitTime[c.unit] ?? 0, c.t1);
 
   // ---- duration
   let duration = 0;
@@ -435,6 +496,8 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     planned,
     stations,
     captures,
+    targetScans,
+    unitTime,
     collisions,
     targets,
     targetDiameter,

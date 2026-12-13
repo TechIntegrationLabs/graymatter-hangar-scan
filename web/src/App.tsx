@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fmtClock } from "./model";
+import { fmtClock, type Run } from "./model";
 import Panel from "./Panel";
 import { SPEEDS, loadFromFiles, loadFromUrl, useStore, type CamPreset } from "./store";
 
@@ -28,7 +28,11 @@ function Timeline() {
     () =>
       run.events
         .filter((e) => e.kind === "capture" || e.kind === "collision" || e.kind === "station")
-        .map((e) => ({ f: e.t / run.duration, kind: e.kind })),
+        .map((e) => ({
+          f: e.t / run.duration,
+          kind: e.kind,
+          color: e.kind === "collision" ? "#ef4444" : run.units.find((u) => u.id === e.unit)?.color ?? "#3b82f6",
+        })),
     [run],
   );
   const jump = (dir: 1 | -1) => {
@@ -65,11 +69,38 @@ function Timeline() {
       <div className="scrub">
         <div className="marks" aria-hidden="true">
           {marks.map((m, i) => (
-            <i key={i} className={m.kind} style={{ left: `${Math.min(100, Math.max(0, m.f * 100))}%` }} />
+            <i key={i} className={m.kind} style={{ left: `${Math.min(100, Math.max(0, m.f * 100))}%`, background: m.color }} />
           ))}
         </div>
         <input type="range" min={0} max={run.duration} step={Math.max(run.duration / 5000, 0.01)} value={uiTime} onChange={(e) => seek(parseFloat(e.target.value))} aria-label="Timeline scrubber" />
       </div>
+    </div>
+  );
+}
+
+function shortProduct(p?: string): string {
+  if (!p) return "";
+  return p.split(" + ")[0].replace(/\s*\(.*?\)/g, "").trim();
+}
+
+function FleetLegend({ run }: { run: Run }) {
+  const set = useStore((s) => s.set);
+  const setCam = useStore((s) => s.setCam);
+  const followUnit = useStore((s) => s.followUnit);
+  return (
+    <div className="fleet-legend" role="group" aria-label="Fleet legend">
+      {run.units.map((u) => (
+        <button
+          key={u.id}
+          className={`fl-item ${followUnit === u.id ? "on" : ""}`}
+          onClick={() => { set({ followUnit: u.id }); setCam("follow"); }}
+          title={`${u.product ?? u.kind}. Click to follow.`}
+        >
+          <i className={`fl-sw ${u.kind}`} style={{ background: u.color }} />
+          <span className="fl-id">{u.id}</span>
+          <span className="fl-prod">{shortProduct(u.product) || u.kind}</span>
+        </button>
+      ))}
     </div>
   );
 }
@@ -94,6 +125,7 @@ export default function App() {
   const error = useStore((s) => s.error);
   const source = useStore((s) => s.source);
   const panelOpen = useStore((s) => s.panelOpen);
+  const cloudNote = useStore((s) => s.cloudNote);
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -149,6 +181,8 @@ export default function App() {
           </Suspense>
         )}
         {run && <CamButtons />}
+        {run && <FleetLegend run={run} />}
+        {run && cloudNote && <div className="cloud-note" role="status">{cloudNote}</div>}
         {run && <Timeline />}
         {loading && <div className="center-msg">Loading run...</div>}
         {!run && !loading && (

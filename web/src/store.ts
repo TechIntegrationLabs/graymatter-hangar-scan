@@ -6,7 +6,7 @@ export type ColorBy = "sensor" | "height";
 export type CamPreset = "overview" | "top" | "follow" | "free";
 export type RoofMode = "full" | "roof-off" | "cutaway";
 
-export const SPEEDS = [1, 10, 25, 100, 500] as const;
+export const SPEEDS = [25, 50, 100, 250, 500] as const;
 
 /** Mutable, non reactive playback clock read every frame by the scene. */
 export const clock = { t: 0 };
@@ -28,6 +28,8 @@ interface State {
   run: Run | null;
   report: Report | null;
   cloud: Cloud | null;
+  /** Why there is no cloud (shown as a visible note in the 3D view), null when a cloud is loaded. */
+  cloudNote: string | null;
   source: string;
   loading: boolean;
   error: string | null;
@@ -43,10 +45,11 @@ interface State {
   pointSize: number;
   camPreset: CamPreset;
   camNonce: number;
+  followUnit: string | null;
   panelOpen: boolean;
   selectedCollision: number | null;
 
-  setRun: (run: Run, report: Report | null, cloud: Cloud | null, source: string, warnings: string[]) => void;
+  setRun: (run: Run, report: Report | null, cloud: Cloud | null, source: string, warnings: string[], cloudNote?: string | null) => void;
   setLoading: (b: boolean, error?: string | null) => void;
   setPlaying: (b: boolean) => void;
   setSpeed: (s: number) => void;
@@ -61,6 +64,7 @@ export const useStore = create<State>((set, get) => ({
   run: null,
   report: null,
   cloud: null,
+  cloudNote: null,
   source: "",
   loading: false,
   error: null,
@@ -77,12 +81,13 @@ export const useStore = create<State>((set, get) => ({
   pointSize: 0.05,
   camPreset: "overview",
   camNonce: 0,
+  followUnit: null,
   panelOpen: typeof window !== "undefined" ? window.innerWidth > 760 : true,
   selectedCollision: null,
 
-  setRun: (run, report, cloud, source, warnings) => {
+  setRun: (run, report, cloud, source, warnings, cloudNote = null) => {
     clock.t = 0;
-    set({ run, report, cloud, source, warnings, loading: false, error: null, uiTime: 0, playing: false, selectedCollision: null });
+    set({ followUnit: null, run, report, cloud, cloudNote: cloud ? null : cloudNote ?? "preview cloud not available", source, warnings, loading: false, error: null, uiTime: 0, playing: false, selectedCollision: null });
   },
   setLoading: (loading, error = null) => set({ loading, error }),
   setPlaying: (playing) => {
@@ -137,6 +142,7 @@ export async function loadFromUrl(base: string, label?: string) {
     if (!replay) throw new Error(`Could not load ${dir}replay.json`);
     if (!report) warnings.push("report.json missing: summary values show n/a.");
     let cloud: Cloud | null = null;
+    let cloudNote: string | null = null;
     const cp = (replay as { cloud_preview?: string | null }).cloud_preview;
     const plyUrl = dir + (cp || "controller/object_preview.ply");
     const buf = await fetchBuf(plyUrl);
@@ -145,10 +151,14 @@ export async function loadFromUrl(base: string, label?: string) {
         cloud = parsePly(buf);
       } catch (e) {
         warnings.push(`Point cloud unreadable: ${(e as Error).message}`);
+        cloudNote = "preview cloud not available (file could not be read)";
       }
-    } else warnings.push("No preview point cloud found.");
+    } else {
+      warnings.push("No preview point cloud found.");
+      cloudNote = `preview cloud not available (${cp || "controller/object_preview.ply"} was not served)`;
+    }
     const run = buildRun(replay, report, label ?? dir);
-    useStore.getState().setRun(run, report as Report | null, cloud, label ?? dir, [...warnings, ...run.notes]);
+    useStore.getState().setRun(run, report as Report | null, cloud, label ?? dir, [...warnings, ...run.notes], cloudNote);
   } catch (e) {
     useStore.getState().setLoading(false, (e as Error).message);
   }
@@ -181,8 +191,20 @@ export async function loadFromFiles(files: File[]) {
     if (!report) warnings.push("report.json not provided: summary values show n/a.");
     if (!cloud) warnings.push("No point cloud provided.");
     const run = buildRun(replay, report, files.map((f) => f.name).join(", "));
-    useStore.getState().setRun(run, report as Report | null, cloud, "local files", [...warnings, ...run.notes]);
+    useStore.getState().setRun(run, report as Report | null, cloud, "local files", [...warnings, ...run.notes], "preview cloud not available (no PLY provided)");
   } catch (e) {
     useStore.getState().setLoading(false, (e as Error).message);
   }
+}
+
+// Test hook for headless screenshots (scripts/shot-v2.mjs): seek to an exact mission time.
+if (typeof window !== "undefined") {
+  (window as unknown as { __viewer: unknown }).__viewer = {
+    seek: (t: number) => useStore.getState().seek(t),
+    duration: () => useStore.getState().run?.duration ?? 0,
+    ready: () => !!useStore.getState().run && !useStore.getState().loading,
+    cloudLoaded: () => !!useStore.getState().cloud,
+    setCam: (c: CamPreset) => useStore.getState().setCam(c),
+    follow: (id: string) => { useStore.getState().set({ followUnit: id }); useStore.getState().setCam("follow"); },
+  };
 }

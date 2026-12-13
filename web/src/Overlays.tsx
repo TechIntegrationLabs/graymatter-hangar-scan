@@ -6,10 +6,20 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { ASSET_BASE } from "./assets";
-import { fmtClock, sampleTrack, type Run, type Sample, type Track } from "./model";
+import { fmtClock, sampleTrack, type Num3, type Run, type Sample, type Track } from "./model";
 import { clock, useStore } from "./store";
 
 export const ROOF_Z = 24.5;
+/** Colour of the points of sensor `id`: the colour of the unit that carries it (sensor ids look like tls_0). */
+export function sensorColor(run: Run | null, id: number): string {
+  if (run) {
+    for (const u of run.units) {
+      if (u.sensors.some((s) => Number(/(\d+)\s*$/.exec(s)?.[1]) === id)) return u.color;
+    }
+  }
+  return SENSOR_COLORS[id % SENSOR_COLORS.length];
+}
+
 export const SENSOR_COLORS = ["#22d3ee", "#3b82f6", "#22c55e", "#f59e0b", "#94a3b8", "#14b8a6", "#84cc16", "#fb923c", "#38bdf8", "#e2e8f0"];
 
 // ---------------------------------------------------------------- hangar
@@ -119,6 +129,7 @@ const HEIGHT_STOPS = ["#3b82f6", "#22d3ee", "#22c55e", "#f59e0b"].map((c) => new
 
 export function Cloud() {
   const cloud = useStore((s) => s.cloud);
+  const run = useStore((s) => s.run);
   const show = useStore((s) => s.layers.cloud);
   const colorBy = useStore((s) => s.colorBy);
   const size = useStore((s) => s.pointSize);
@@ -133,9 +144,10 @@ export function Cloud() {
     if (!geo || !cloud) return;
     const col = new Float32Array(cloud.n * 3);
     if (colorBy === "sensor") {
-      const pal = SENSOR_COLORS.map((c) => new THREE.Color(c));
+      const pal: THREE.Color[] = [];
+      for (let k = 0; k < 256; k++) pal.push(new THREE.Color(sensorColor(run, k)));
       for (let i = 0; i < cloud.n; i++) {
-        const c = pal[cloud.sensor[i] % pal.length];
+        const c = pal[cloud.sensor[i]];
         col[i * 3] = c.r;
         col[i * 3 + 1] = c.g;
         col[i * 3 + 2] = c.b;
@@ -154,7 +166,7 @@ export function Cloud() {
       }
     }
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  }, [geo, cloud, colorBy]);
+  }, [geo, cloud, colorBy, run]);
   useEffect(() => () => geo?.dispose(), [geo]);
   if (!geo || !show) return null;
   return (
@@ -172,7 +184,7 @@ function useResolution(mat: LineMaterial) {
   }, [size, mat]);
 }
 
-function Trail({ track, color }: { track: Track; color: string }) {
+function Trail({ track, color, lift }: { track: Track; color: string; lift: boolean }) {
   const show = useStore((s) => s.layers.trail);
   const { line, mat, geo } = useMemo(() => {
     const geo = new LineGeometry();
@@ -181,7 +193,7 @@ function Trail({ track, color }: { track: Track; color: string }) {
     for (let i = 0; i < n; i++) {
       pos[i * 3] = track.p[i * 3];
       pos[i * 3 + 1] = track.p[i * 3 + 1];
-      pos[i * 3 + 2] = 0.06;
+      pos[i * 3 + 2] = lift ? track.p[i * 3 + 2] : 0.06; // the crane trail keeps its real height
     }
     if (n < 2) pos.fill(0);
     geo.setPositions(pos);
@@ -189,7 +201,7 @@ function Trail({ track, color }: { track: Track; color: string }) {
     const line = new Line2(geo, mat);
     line.frustumCulled = false;
     return { line, mat, geo };
-  }, [track, color]);
+  }, [track, color, lift]);
   useResolution(mat);
   useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
   useFrame(() => {
@@ -210,29 +222,30 @@ function Trail({ track, color }: { track: Track; color: string }) {
 export function Trails({ run }: { run: Run }) {
   return (
     <>
-      {Object.values(run.tracks).map((tr, i) => (
-        <Trail key={tr.unit} track={tr} color={["#22d3ee", "#22c55e", "#3b82f6", "#f59e0b"][i % 4]} />
-      ))}
+      {Object.values(run.tracks).map((tr) => {
+        const u = run.units.find((x) => x.id === tr.unit);
+        return <Trail key={tr.unit} track={tr} color={u?.color ?? "#22d3ee"} lift={u?.kind === "crane"} />;
+      })}
     </>
   );
 }
 
-function PlannedLine({ pts, t0 }: { pts: [number, number][]; t0: number }) {
+function PlannedLine({ pts, t0, color, crane }: { pts: Num3[]; t0: number; color: string; crane: boolean }) {
   const { line, mat, geo } = useMemo(() => {
     const geo = new LineGeometry();
     const pos = new Float32Array(pts.length * 3);
     pts.forEach((p, i) => {
       pos[i * 3] = p[0];
       pos[i * 3 + 1] = p[1];
-      pos[i * 3 + 2] = 0.1;
+      pos[i * 3 + 2] = p[2];
     });
     geo.setPositions(pos);
-    const mat = new LineMaterial({ color: 0xf59e0b, linewidth: 2, dashed: true, dashSize: 0.7, gapSize: 0.5, transparent: true, opacity: 0.9, depthWrite: false });
+    const mat = new LineMaterial({ color: new THREE.Color(color).getHex(), linewidth: crane ? 3 : 2, dashed: true, dashSize: crane ? 1.1 : 0.7, gapSize: crane ? 0.8 : 0.5, transparent: true, opacity: 0.9, depthWrite: false });
     const line = new Line2(geo, mat);
     line.computeLineDistances();
     line.frustumCulled = false;
     return { line, mat, geo };
-  }, [pts]);
+  }, [pts, color, crane]);
   useResolution(mat);
   useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
   useFrame(() => {
@@ -247,13 +260,15 @@ export function Planned({ run }: { run: Run }) {
   return (
     <>
       {run.planned.map((p, i) => (
-        <PlannedLine key={i} pts={p.pts} t0={p.t} />
+        <PlannedLine key={i} pts={p.pts} t0={p.t} color={run.units.find((u) => u.id === p.unit)?.color ?? "#f59e0b"} crane={p.crane} />
       ))}
     </>
   );
 }
 
 // ---------------------------------------------------------------- stations
+const unitColor = (run: Run, id: string) => run.units.find((u) => u.id === id)?.color ?? "#22c55e";
+
 export function Stations({ run }: { run: Run }) {
   const show = useStore((s) => s.layers.stations);
   const refs = useRef<(THREE.Group | null)[]>([]);
@@ -266,18 +281,41 @@ export function Stations({ run }: { run: Run }) {
   if (!show) return null;
   return (
     <>
-      {run.stations.map((s, i) => (
-        <group key={i} ref={(g) => void (refs.current[i] = g)} position={[s.pos[0], s.pos[1], 0.05]}>
-          <mesh>
-            <ringGeometry args={[0.55, 0.7, 32]} />
-            <meshBasicMaterial color="#22c55e" transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
-          </mesh>
-          <mesh position={[0, 0, 0.5]}>
-            <octahedronGeometry args={[0.22]} />
-            <meshStandardMaterial color="#22c55e" emissive="#16a34a" emissiveIntensity={0.7} />
-          </mesh>
-        </group>
-      ))}
+      {run.stations.map((s, i) => {
+        const color = unitColor(run, s.unit);
+        const crane = run.units.find((u) => u.id === s.unit)?.kind === "crane";
+        const h = crane ? s.height : 0;
+        return (
+          <group key={i} ref={(g) => void (refs.current[i] = g)} position={[s.pos[0], s.pos[1], 0.05]}>
+            <mesh>
+              <ringGeometry args={[0.55, 0.7, 32]} />
+              <meshBasicMaterial color={color} transparent opacity={0.9} side={THREE.DoubleSide} depthWrite={false} />
+            </mesh>
+            {crane ? (
+              <>
+                {/* crane station: marker at the real scanner height with a plumb line to the floor */}
+                <mesh position={[0, 0, h / 2]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[0.025, 0.025, h, 6]} />
+                  <meshBasicMaterial color={color} transparent opacity={0.35} depthWrite={false} />
+                </mesh>
+                <mesh position={[0, 0, h]} rotation={[Math.PI / 2, 0, 0]}>
+                  <torusGeometry args={[0.8, 0.05, 8, 32]} />
+                  <meshBasicMaterial color={color} />
+                </mesh>
+                <mesh position={[0, 0, h]}>
+                  <octahedronGeometry args={[0.12]} />
+                  <meshBasicMaterial color={color} />
+                </mesh>
+              </>
+            ) : (
+              <mesh position={[0, 0, 0.5]}>
+                <octahedronGeometry args={[0.22]} />
+                <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.7} />
+              </mesh>
+            )}
+          </group>
+        );
+      })}
     </>
   );
 }
@@ -320,26 +358,31 @@ function buildWedge(az0: number, az1: number, el0: number, el1: number, r: numbe
 export function FovWedges({ run }: { run: Run }) {
   const show = useStore((s) => s.layers.fov);
   const groups = useRef<Record<string, THREE.Group | null>>({});
+  const flips = useRef<Record<string, THREE.Group | null>>({});
   const meshes = useRef<Record<string, { fill: THREE.Mesh | null; edge: THREE.LineSegments | null; id: number }>>({});
   const units = useMemo(() => [...new Set(run.captures.map((c) => c.unit))], [run]);
   useFrame(() => {
     const t = clock.t;
     for (const u of units) {
       const g = groups.current[u];
+      const flip = flips.current[u];
       const m = meshes.current[u];
-      if (!g || !m || !m.fill || !m.edge) continue;
-      const cap = run.captures.find((c) => c.unit === u && t >= c.t0 && t <= c.t1 && c.pos);
+      if (!g || !flip || !m || !m.fill || !m.edge) continue;
+      const idx = run.captures.findIndex((c) => c.unit === u && t >= c.t0 && t <= c.t1 && c.pos);
+      const cap = idx >= 0 ? run.captures[idx] : null;
       if (!cap || !cap.pos || !show) {
         g.visible = false;
         continue;
       }
-      if (m.id !== cap.id + run.captures.indexOf(cap) * 1e6) {
-        const w = buildWedge(cap.az0, cap.az1, cap.el0, cap.el1, 6);
+      if (m.id !== idx) {
+        // the wedge length is illustrative (the sensor range is far larger): a crane wedge reaches the floor
+        const reach = cap.inverted ? Math.min(Math.max(cap.pos[2] * 1.08, 6), 30) : 6;
+        const w = buildWedge(cap.az0, cap.az1, cap.el0, cap.el1, reach);
         m.fill.geometry.dispose();
         m.edge.geometry.dispose();
         m.fill.geometry = w.g;
         m.edge.geometry = w.e;
-        m.id = cap.id + run.captures.indexOf(cap) * 1e6;
+        m.id = idx;
       }
       let yaw = cap.yaw;
       if (yaw === null) {
@@ -349,24 +392,116 @@ export function FovWedges({ run }: { run: Run }) {
       g.visible = true;
       g.position.set(cap.pos[0], cap.pos[1], cap.pos[2]);
       g.rotation.z = yaw ?? 0;
+      // inverted scanner (crane): sensor frame = world rotated by pi about X, so positive elevation looks DOWN
+      flip.rotation.x = cap.inverted ? Math.PI : 0;
       const k = 0.55 + 0.25 * Math.sin(performance.now() / 260);
-      (m.fill.material as THREE.MeshBasicMaterial).opacity = 0.085 * (k + 0.45);
+      (m.fill.material as THREE.MeshBasicMaterial).opacity = (cap.inverted ? 0.06 : 0.085) * (k + 0.45);
     }
   });
   return (
     <>
-      {units.map((u) => (
-        <group key={u} ref={(g) => void (groups.current[u] = g)} visible={false}>
-          <mesh ref={(f) => void ((meshes.current[u] ??= { fill: null, edge: null, id: -1 }).fill = f)}>
-            <bufferGeometry />
-            <meshBasicMaterial color="#22d3ee" transparent opacity={0.14} side={THREE.DoubleSide} depthWrite={false} />
-          </mesh>
-          <lineSegments ref={(l) => void ((meshes.current[u] ??= { fill: null, edge: null, id: -1 }).edge = l)}>
-            <bufferGeometry />
-            <lineBasicMaterial color="#67e8f9" transparent opacity={0.8} />
-          </lineSegments>
-        </group>
-      ))}
+      {units.map((u) => {
+        const color = unitColor(run, u);
+        return (
+          <group key={u} ref={(g) => void (groups.current[u] = g)} visible={false}>
+            <group ref={(g) => void (flips.current[u] = g)}>
+              <mesh ref={(f) => void ((meshes.current[u] ??= { fill: null, edge: null, id: -1 }).fill = f)}>
+                <bufferGeometry />
+                <meshBasicMaterial color={color} transparent opacity={0.14} side={THREE.DoubleSide} depthWrite={false} />
+              </mesh>
+              <lineSegments ref={(l) => void ((meshes.current[u] ??= { fill: null, edge: null, id: -1 }).edge = l)}>
+                <bufferGeometry />
+                <lineBasicMaterial color={color} transparent opacity={0.8} />
+              </lineSegments>
+            </group>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- survey target scans
+const MAX_SCAN_LINES = 80;
+
+/**
+ * While a unit does a survey target scan (resection against the survey spheres) draw thin lines from its
+ * sensor to the spheres plus a ring pulse. The replay only carries the NUMBER of spheres seen, not which ones,
+ * so the lines go to the n spheres nearest to the sensor.
+ */
+export function TargetScans({ run }: { run: Run }) {
+  const show = useStore((s) => s.layers.fov);
+  const objs = useRef<Record<string, { lines: THREE.LineSegments | null; ring: THREE.Mesh | null; id: number }>>({});
+  const units = useMemo(() => [...new Set(run.targetScans.map((x) => x.unit))], [run]);
+  const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
+  const geos = useMemo(() => {
+    const out: Record<string, THREE.BufferGeometry> = {};
+    for (const u of units) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(MAX_SCAN_LINES * 6), 3));
+      g.setDrawRange(0, 0);
+      out[u] = g;
+    }
+    return out;
+  }, [units]);
+  useEffect(() => () => Object.values(geos).forEach((g) => g.dispose()), [geos]);
+
+  useFrame(() => {
+    const t = clock.t;
+    for (const u of units) {
+      const o = objs.current[u];
+      if (!o || !o.lines || !o.ring) continue;
+      const idx = run.targetScans.findIndex((x) => x.unit === u && t >= x.t0 && t <= x.t1);
+      const info = run.units.find((x) => x.id === u);
+      const tr = run.tracks[u];
+      if (idx < 0 || !show || !tr) {
+        o.lines.visible = false;
+        o.ring.visible = false;
+        continue;
+      }
+      const sc = run.targetScans[idx];
+      sampleTrack(tr, sc.t0, tmp);
+      // sensor height: crane pose is the optical centre, a rover scanner sits 1.6 m above its floor pose
+      const sx = tmp.x, sy = tmp.y, sz = info?.kind === "crane" ? tmp.z : tmp.z + 1.6;
+      if (o.id !== idx) {
+        o.id = idx;
+        const order = run.targets
+          .map((q) => ({ q, d: Math.hypot(q.xyz[0] - sx, q.xyz[1] - sy, q.xyz[2] - sz) }))
+          .sort((a, b) => a.d - b.d)
+          .slice(0, Math.min(sc.n ?? run.targets.length, MAX_SCAN_LINES, run.targets.length));
+        const arr = (o.lines.geometry.getAttribute("position") as THREE.BufferAttribute).array as Float32Array;
+        order.forEach(({ q }, i) => {
+          arr.set([sx, sy, sz, q.xyz[0], q.xyz[1], q.xyz[2]], i * 6);
+        });
+        (o.lines.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
+        o.lines.geometry.setDrawRange(0, order.length * 2);
+      }
+      const ph = ((t - sc.t0) / Math.max(sc.t1 - sc.t0, 1e-3)) % 1;
+      const pulse = (performance.now() / 900) % 1;
+      o.lines.visible = run.targets.length > 0;
+      (o.lines.material as THREE.LineBasicMaterial).opacity = 0.12 + 0.22 * (0.5 + 0.5 * Math.sin(performance.now() / 180)) + 0.08 * ph;
+      o.ring.visible = true;
+      o.ring.position.set(sx, sy, sz);
+      o.ring.scale.setScalar(0.6 + pulse * 5);
+      (o.ring.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - pulse);
+    }
+  });
+  return (
+    <>
+      {units.map((u) => {
+        const color = unitColor(run, u);
+        return (
+          <group key={u}>
+            <lineSegments ref={(l) => void ((objs.current[u] ??= { lines: null, ring: null, id: -1 }).lines = l)} geometry={geos[u]} frustumCulled={false} visible={false}>
+              <lineBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} />
+            </lineSegments>
+            <mesh ref={(m) => void ((objs.current[u] ??= { lines: null, ring: null, id: -1 }).ring = m)} visible={false} rotation={[0, 0, 0]}>
+              <ringGeometry args={[0.9, 1.0, 40]} />
+              <meshBasicMaterial color={color} transparent opacity={0.6} side={THREE.DoubleSide} depthWrite={false} />
+            </mesh>
+          </group>
+        );
+      })}
     </>
   );
 }
@@ -428,7 +563,8 @@ export function UnitLabels({ run }: { run: Run }) {
       const g = refs.current[u.id];
       if (!tr || !g) continue;
       sampleTrack(tr, clock.t, tmp);
-      g.position.set(tmp.x, tmp.y, tmp.z + 2.2);
+      // the crane label rides above its hook block, rovers label above the scanner
+      g.position.set(tmp.x, tmp.y, u.kind === "crane" ? tmp.z + 2.6 : tmp.z + 2.2);
     }
   });
   return (
@@ -436,7 +572,7 @@ export function UnitLabels({ run }: { run: Run }) {
       {run.units.filter((u) => run.tracks[u.id]).map((u) => (
         <group key={u.id} ref={(g) => void (refs.current[u.id] = g)}>
           <Html center style={{ pointerEvents: "none" }}>
-            <div className="unit-label">{u.id}</div>
+            <div className="unit-label" style={{ color: u.color, borderColor: u.color, background: "rgba(10,17,31,0.72)" }}>{u.id}</div>
           </Html>
         </group>
       ))}

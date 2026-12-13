@@ -174,3 +174,38 @@ input[type="range"]:focus-visible { outline: 2px solid var(--cyan); outline-offs
   .cam button { padding: 0 10px; font-size: 13px; }
   .tog-grid { grid-template-columns: 1fr; }
 }
+
+/* v2: fleet legend, cloud note, sensor list, unit-coloured ticks */
+.fleet-legend { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; max-width: min(46vw, 330px); max-height: 46%; overflow-y: auto; z-index: 3; }
+.fl-item { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(15, 26, 46, 0.88); backdrop-filter: blur(6px); text-align: left; font-size: 12.5px; }
+.fl-item.on { border-color: var(--cyan); }
+.fl-sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.fl-sw.crane { border-radius: 2px; transform: rotate(45deg) scale(0.85); }
+.fl-id { font-weight: 650; flex: none; }
+.fl-prod { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cloud-note { position: absolute; left: 12px; top: 68px; z-index: 3; padding: 8px 12px; border-radius: 10px; background: rgba(15, 26, 46, 0.92); border: 1px solid var(--amber); color: var(--amber); font-size: 12.5px; max-width: min(70vw, 420px); }
+.warn-text { color: var(--amber); }
+.sensor-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sensor-list li { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.sensor-list .sw { margin-top: 3px; }
+.fleet-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.fl-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.fl-product { font-size: 12.5px; line-height: 1.4; margin: 3px 0 0 20px; overflow-wrap: anywhere; }
+.fleet-list .small { margin: 2px 0 0 20px; }
+.row .k .sw { margin-right: 4px; vertical-align: -1px; }
+.warns.bad { color: #fca5a5; }
+.item.scan { border-left: 3px solid var(--blue); }
+.marks i { background: var(--blue); }
+.marks i.station { height: 5px; top: 3px; width: 2px; opacity: 0.9; }
+.seg.speeds button { min-height: 44px; }
+.legend li { align-items: flex-start; line-height: 1.4; }
+.legend li .sw { margin-top: 2px; }
+@media (max-width: 760px) {
+  .fleet-legend { top: 64px; right: 8px; left: auto; max-width: 56vw; }
+  .fl-prod { display: none; }
+  .fl-item { padding: 4px 10px; }
+  .cloud-note { top: auto; bottom: auto; left: 8px; top: 124px; }
+  .scrub { height: 52px; }
+  .scrub input[type="range"] { height: 44px; }
+  .marks { top: 2px; }
+}
