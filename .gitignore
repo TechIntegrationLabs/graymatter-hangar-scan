@@ -12,3 +12,5 @@ inputs/
 *.rrd
 .env
 .env.*
+.pytest_stop.log
+.import_linter_cache/

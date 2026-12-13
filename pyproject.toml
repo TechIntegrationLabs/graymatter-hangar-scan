@@ -1,0 +1,43 @@
+[project]
+name = "hangar-scan"
+version = "0.1.0"
+description = "Autonomous hangar scanning simulation: self-localizing terrestrial laser scanners on simple carriers"
+requires-python = ">=3.11"
+
+[tool.setuptools.packages.find]
+include = ["contracts*", "common*", "sim*", "controller*", "eval*", "audit*", "api*", "runner*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = ["_import", "private", "web", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E741"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"
+markers = ["slow: long scenario tests (deselected by default in the Stop hook)"]
+
+[tool.importlinter]
+root_packages = ["contracts", "common", "sim", "controller", "eval", "audit", "runner"]
+
+[[tool.importlinter.contracts]]
+name = "controller never imports the privileged world"
+type = "forbidden"
+source_modules = ["controller"]
+forbidden_modules = ["sim", "eval", "audit", "runner"]
+
+[[tool.importlinter.contracts]]
+name = "shared code never imports the privileged world or the controller"
+type = "forbidden"
+source_modules = ["contracts", "common"]
+forbidden_modules = ["sim", "eval", "audit", "controller"]
+
+[[tool.importlinter.contracts]]
+name = "evaluator and auditor are independent of controller and simulator code"
+type = "forbidden"
+source_modules = ["eval", "audit"]
+forbidden_modules = ["controller", "sim"]

@@ -1,0 +1,23 @@
+# Controller tunables. Identical for every object (rule 10: no per-object settings).
+fleet:
+  rovers: 1            # F-min. Raised to 2 only behind an A/B gate.
+  crane: false
+discovery:
+  coarse_step_rad: 0.0012        # 12 mm @ 10 m
+  foreground_margin_m: 0.08      # return must be this far in front of the expected hangar range
+  cluster_eps_m: 0.35
+  min_cluster_points: 30
+  persistence_views: 2
+  roi_pad_m: 0.5
+sweep:
+  standoff_m: [2.0, 7.0]
+  clearance_m: 0.35
+  target_spacing_m: 0.0025       # aim for <=2.5 mm on-surface spacing
+  max_incidence_deg: 70
+  stop_gain_per_min_m2: 0.05     # stop when estimated new well-sampled area per mission-minute falls below this
+  stop_rounds: 3
+export:
+  max_predicted_sigma_m: 0.0025
+  voxel_m: 0.0015                # keep-best per cell (no centroids)
+  min_spacing_m: 0.0010          # uniformity pass: drop near-duplicates
+  preview_points: 2000000

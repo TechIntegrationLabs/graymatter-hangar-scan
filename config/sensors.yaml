@@ -1,0 +1,77 @@
+# Sensor configuration (challenge rule 2 / submission item 3).
+# Every perception sensor: field of view, range, resolution, noise, datasheet link.
+# "sim" blocks are the values the simulator actually uses. Where we degrade a datasheet
+# value to a realistic tolerance (not best case), the factor is stated.
+# Labels: [MFR] manufacturer datasheet, [RS] reseller, [ASM] assumption, [EST] estimate.
+
+sensors:
+  RTC500:
+    product: Leica RTC500 terrestrial laser scanner
+    count_as_sensors: 1
+    datasheet: https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners
+    fov:
+      horizontal_deg: 360            # [MFR]
+      vertical_deg: 300              # [MFR] elevation -60 .. +90 deg (dome)
+    range:
+      min_m: 0.5                     # [MFR]
+      max_m: 85.0                    # [MFR] at 3.5 % albedo; 130 m at 8 %
+      target_detection_max_m: 75.0   # [MFR] RTC series target measurement
+    resolution:
+      settings_mm_at_10m: [3, 6, 12, 25]   # [MFR] point spacing settings
+      finest_step_rad: 0.0003              # 3 mm @ 10 m
+    rate:
+      points_per_s: 2000000          # [MFR] 2 M pts/s
+      full_dome_s_at_6mm: 100        # [MFR] ~1 min 40 s full dome at 6 mm@10 m
+    noise:
+      range_noise_mm: "0.2 @ 10 m, 0.4 @ 50 m"   # [MFR]
+      range_accuracy: "1.2 mm + 10 ppm"           # [MFR] systematic (per station)
+      angular_accuracy_arcsec: 10                 # [MFR]
+      point_accuracy_3d_mm_at_10m: 1.5            # [MFR] (RTC 2026 series)
+    sim:
+      realism_factor: 1.5            # [ASM] all random terms x1.5 vs datasheet (rule: not best case)
+      range_sigma_m: {a: 0.00015, b_per_m: 0.000005}   # sigma = (a + b*R) * factor, / cos(incidence)
+      range_offset_sigma_m: {a: 0.0012, ppm: 10}       # per-station systematic, drawn once per setup
+      angular_sigma_rad: 4.85e-5     # 10 arcsec per axis
+      beam_exit_diameter_m: 0.006    # [ASM] Leica RTC360-class
+      beam_divergence_rad: 0.0005    # [ASM]
+      incidence_dropout_deg: [70, 85]  # validity tapers to 0 between these angles
+      target_centre_sigma_m: 0.0004  # [ASM] sphere-fit centre precision at 10 m, grows with range
+      tilt_compensator_sigma_rad: 1.45e-5   # [MFR-class] 3 arcsec dual-axis compensator
+      setup_settle_s: 8              # [ASM] levelling check + start
+      upload_s_per_mpts: 0.5         # [ASM] onboard to edge PC over Wi-Fi 6
+    power:
+      battery: 2x Leica GEB461       # [MFR]
+      runtime_h: 4.0                 # [MFR]
+      charge_h: 3.0                  # [ASM] GEB461 charger, not published in the notes
+    mass_kg: 5.5                     # [MFR] without batteries
+
+  RTC700:
+    product: Leica RTC700 terrestrial laser scanner (inverted mount, crane head)
+    count_as_sensors: 1
+    datasheet: https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners
+    fov: {horizontal_deg: 360, vertical_deg: 300}
+    range: {min_m: 0.5, max_m: 85.0, target_detection_max_m: 75.0}
+    resolution:
+      settings_mm_at_10m: [1.6, 3, 6, 12, 25]   # [MFR] adds 1.6 mm and 0.8 mm area scan
+      finest_step_rad: 0.00016
+      area_scan_step_rad: 0.00008
+    rate: {points_per_s: 2000000, full_dome_s_at_6mm: 100}
+    noise:
+      range_noise_mm: "0.2 @ 10 m, 0.4 @ 50 m"
+      range_accuracy: "1.2 mm + 10 ppm"
+      angular_accuracy_arcsec: 10
+    sim:
+      realism_factor: 1.5
+      range_sigma_m: {a: 0.00015, b_per_m: 0.000005}
+      range_offset_sigma_m: {a: 0.0012, ppm: 10}
+      angular_sigma_rad: 4.85e-5
+      beam_exit_diameter_m: 0.006
+      beam_divergence_rad: 0.0005
+      incidence_dropout_deg: [70, 85]
+      target_centre_sigma_m: 0.0004
+      tilt_compensator_sigma_rad: 1.45e-5
+      setup_settle_s: 15             # [ASM] includes pendulum sway settle on the crane head
+      sway_residual_m: 0.0005        # [ASM] residual after settle + IMU gating (GMR sample: 2 mm amplitude)
+      upload_s_per_mpts: 0.5
+    power: {battery: "external 24 V via crane festoon", runtime_h: null, charge_h: null}
+    mass_kg: 5.5

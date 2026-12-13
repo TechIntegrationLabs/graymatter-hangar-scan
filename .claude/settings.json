@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && (.venv/Scripts/python.exe -m pytest -q -m \"not slow\" tests/unit tests/compliance > .pytest_stop.log 2>&1 || (tail -25 .pytest_stop.log >&2; exit 2))",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "deny": [
+      "Read(private/challenge-files/**)",
+      "Read(./private/challenge-files/**)"
+    ]
+  }
+}

@@ -1,0 +1,48 @@
+# Carriers (rule 2: reach, payload, speeds, accelerations; rule 3: batteries).
+# Labels: [MFR] [RS] [ASM] [EST]. GMR's published sample pose-noise model is used
+# unchanged as the carrier prior so judges compare like with like.
+
+platforms:
+  ranger_mini:
+    product: AgileX Ranger Mini 3.0 (4-wheel independent steer, omnidirectional)
+    price_usd: 13695.95                    # [RS] Trossen Robotics
+    source: https://www.trossenrobotics.com/ranger-mini-3-0
+    datasheet: https://westonrobot.github.io/docs-legacy/robot_user_guide/agilex/ranger_mini_v3.0.html
+    footprint_m: [0.720, 0.500, 0.345]     # [RS] L x W x H
+    ground_clearance_m: 0.105             # [RS]
+    payload_kg: 100                        # [RS] conservative of 100 / 120 kg
+    max_speed_mps: 1.5                     # [RS] conservative of 1.5 / 2.0 m/s
+    max_accel_mps2: 0.5                    # [ASM]
+    max_yaw_rate_rps: 1.0                  # [ASM]
+    runtime_h: 6.0                         # [RS] conservative of 6 / 8 h
+    charge_h: 2.5                          # [ASM] hot-swap packs available
+    odometry_noise:                         # GMR sample platform prior, per station
+      sigma_xy_m: 0.015
+      sigma_z_m: 0.002
+      sigma_yaw_rad: 0.0034907             # 0.2 deg
+      sigma_roll_pitch_rad: 0.00034907     # 0.02 deg
+    sensor_mast:
+      description: "[ASM] rigid tripod-style mast, scanner optical centre 1.60 m above floor"
+      height_m: 1.60
+      mast_mass_kg: 12
+    collision_proxy: "rover box 0.72 x 0.50 x 0.35 + mast cylinder r=0.10 + scanner r=0.12, inflated 0.05"
+    urdf: assets/ranger_mini (AgileX ugv_gazebo_sim, Apache-2.0)
+    dock: "[ASM] floor charging dock, one per rover"
+
+  hangar_crane:
+    product: Existing hangar overhead crane (double girder) + crane automation retrofit
+    note: "Crane is existing infrastructure (GMR sample excluded it from BOM). Automation retrofit priced in BOM."
+    automation_retrofit: "[ASM] Demag / Konecranes-class anti-sway positioning package; speeds below are [ASM]"
+    initial_state: {bridge_x: -12.0, trolley_y: 6.0, hook_z: 19.5}   # portal Environment page
+    bridge_speed_mps: 0.5                  # [ASM] typical 20-40 m/min
+    trolley_speed_mps: 0.33                # [ASM] 20 m/min
+    hoist_speed_mps: 0.08                  # [ASM] 5 m/min
+    accel_mps2: 0.2                        # [ASM]
+    head_min_z: 6.0                        # [ASM] lowest allowed scanner height
+    sway_amplitude_m: 0.002                # GMR sample
+    encoder_noise:                          # GMR sample sensor-head prior, per pass
+      sigma_xy_m: 0.005
+      sigma_z_m: 0.003
+      sigma_roll_pitch_rad: 0.0034907
+      sigma_heading_rad: 0.017453          # 1.0 deg
+    sensor_head: "[ASM] rigid frame on hook block, inverted RTC700, damped; 120 kg"
