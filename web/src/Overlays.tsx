@@ -235,8 +235,8 @@ export function Targets({ run }: { run: Run }) {
         <meshStandardMaterial color="#ffffff" roughness={0.4} emissive="#94a3b8" emissiveIntensity={0.4} />
       </instancedMesh>
       <instancedMesh ref={ring} args={[undefined, undefined, n]}>
-        <torusGeometry args={[0.42, 0.035, 8, 32]} />
-        <meshBasicMaterial color="#22d3ee" />
+        <torusGeometry args={[0.3, 0.022, 6, 28]} />
+        <meshBasicMaterial color="#7dd3e0" transparent opacity={0.45} depthWrite={false} />
       </instancedMesh>
     </>
   );

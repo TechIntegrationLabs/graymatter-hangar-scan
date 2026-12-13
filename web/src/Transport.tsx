@@ -40,7 +40,7 @@ export default function Transport({ run, compact = false }: { run: Run; compact?
       <div className="tracks">
         <div className="phases" role="group" aria-label="Mission phases">
           {phases.map((p, i) => (
-            <button key={p.key + i} className={i === cur ? "on" : ""} style={{ left: pct(p.t0), width: w(p.t0, p.t1) }} onClick={() => seek(p.t0)} title={`${p.label}: ${fmtDur(p.t0)} to ${fmtDur(p.t1)}`}>
+            <button key={p.key + i} className={i === cur ? "on" : ""} style={{ left: pct(p.t0), width: w(p.t0, p.t1) }} onClick={() => seek(p.t0)} title={`${p.label}: ${fmtDur(p.t0)} to ${fmtDur(p.t1)}`} aria-label={`${p.label} phase, ${fmtDur(p.t0)} to ${fmtDur(p.t1)}`}>
               <span>{p.label}</span>
             </button>
           ))}

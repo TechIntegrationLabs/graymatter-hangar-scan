@@ -34,7 +34,10 @@
 .tracks { flex: 1; min-width: 0; }
 .phases { position: relative; height: 22px; }
 .phases button { position: absolute; top: 0; height: 22px; background: #183b37; color: #d6f3e8; border-radius: 3px; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px; border-right: 1px solid #0b1519; min-width: 2px; }
+.phases button { container-type: inline-size; }
 .phases button span { display: block; overflow: hidden; text-overflow: ellipsis; }
+/* a band too narrow for its name shows no text; the name stays in the tooltip and the aria label */
+@container (max-width: 52px) { .phases button span { visibility: hidden; } }
 .phases button.on { background: #2c7563; color: #fff; }
 .phases button:hover { background: #24584c; }
 .lanes { position: relative; margin-top: 4px; background: repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px), #21343b calc(20% - 1px) 20%); border-radius: 3px; }

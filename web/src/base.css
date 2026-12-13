@@ -68,9 +68,9 @@ code { background: var(--bg3); padding: 1px 6px; border-radius: 4px; font-size: 
 .switch i::after { content: ""; display: block; width: 14px; height: 14px; border-radius: 50%; background: #0b1718; transition: margin 0.15s; }
 .switch[aria-pressed="true"] i { background: var(--mint); }
 .switch[aria-pressed="true"] i::after { margin-left: 16px; }
-.measure { display: flex; align-items: center; gap: 14px; padding: 11px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.measure { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; }
 .measure > svg { color: #8fc7c3; flex: none; }
-.measure strong { display: block; font-size: clamp(22px, 1.9vw, 34px); letter-spacing: -0.03em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.measure strong { display: block; font-size: clamp(21px, 1.75vw, 31px); letter-spacing: -0.03em; line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .measure small { display: block; font-size: 13.5px; color: #c5d5dc; }
 .measure.ok > svg { color: var(--mint); }
 .measure.warn > svg, .measure.warn strong { color: var(--amber); }

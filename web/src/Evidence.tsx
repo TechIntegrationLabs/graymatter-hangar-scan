@@ -76,7 +76,7 @@ export default function Evidence({ run }: { run: Run }) {
             <Stat value={fmtPct(obs?.coverage_3mm_over_observable, 1)} label="Coverage within 3 mm of the observable surface" />
             <Stat value={fmtPct(obs?.observable_fraction, 1)} label="Share of the surface that is observable" note={isNum(obs?.rays_per_sample) ? `ray test, ${obs.rays_per_sample} rays per sample` : undefined} />
             <Stat value={fmtPct(m?.coverage?.["100mm"], 1)} label="Coverage within 100 mm" />
-            <Stat value={fmtMm(acc?.rms_0_100mm_mm)} label="RMS error of points within 100 mm" note={isNum(acc?.rms_3_100mm_mm) ? `${fmtMm(acc.rms_3_100mm_mm)} RMS for the ${fmtInt(acc.points_3_100mm)} points between 3 and 100 mm` : undefined} />
+            <Stat value={fmtMm(acc?.rms_0_100mm_mm)} label="RMS error of points within 100 mm" note={isNum(acc?.rms_3_100mm_mm) ? (isNum(acc.points_3_100mm) ? `${fmtMm(acc.rms_3_100mm_mm)} RMS for the ${fmtInt(acc.points_3_100mm)} points between 3 and 100 mm` : `${fmtMm(acc.rms_3_100mm_mm)} RMS for points between 3 and 100 mm`) : undefined} />
             <Stat value={fmtInt(acc?.points_gt_100mm_total)} label="Points beyond 100 mm" note={isNum(acc?.points_total) ? `of ${fmtInt(acc.points_total)} output points` : undefined} />
           </div>
         ) : (

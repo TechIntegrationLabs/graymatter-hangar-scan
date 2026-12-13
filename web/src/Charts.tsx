@@ -8,7 +8,7 @@ type Any = any;
 export function CoverageChart({ curve, height = 210 }: { curve: Any | null; height?: number }) {
   const rows: Any[] = Array.isArray(curve?.rows) ? curve.rows.filter((r: Any) => isNum(r?.t_s) && isNum(r?.coverage_3mm)) : [];
   if (rows.length < 2) return <p className="na">Not available for this run (no eval/coverage_curve.json).</p>;
-  const W = 640, H = height, L = 46, R = 14, T = 14, B = 30;
+  const W = 860, H = height, L = 46, R = 14, T = 14, B = 30;
   const tMax = Math.max(...rows.map((r) => r.t_s));
   const X = (t: number) => L + (t / tMax) * (W - L - R);
   const Y = (v: number) => T + (1 - v) * (H - T - B);
@@ -43,7 +43,7 @@ export function CoverageChart({ curve, height = 210 }: { curve: Any | null; heig
             <title>{`${fmtDur(r.t_s)}: ${(r.coverage_3mm * 100).toFixed(1)}% within 3 mm, ${fmtInt(r.points)} points`}</title>
           </circle>
         ))}
-        <text x={X(last.t_s) - 6} y={Y(last.coverage_3mm) - 10} textAnchor="end" className="lbl">{(last.coverage_3mm * 100).toFixed(1)}%</text>
+        <text x={X(last.t_s) - 8} y={Y(last.coverage_3mm) + 24} textAnchor="end" className="lbl">{(last.coverage_3mm * 100).toFixed(1)}%</text>
       </svg>
       <figcaption>
         <span><i className="k3" /> Within 3 mm</span>

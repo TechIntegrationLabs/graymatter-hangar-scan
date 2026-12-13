@@ -22,7 +22,7 @@ export interface UnitInfo {
 
 /** Colour family for units: sky, cyan, green, teal (rovers) and mint (crane). Never purple; amber is kept for warnings. */
 export const ROVER_COLORS = ["#38bdf8", "#4ade80", "#22d3ee", "#60a5fa", "#2dd4bf", "#a3e635", "#93c5fd", "#86efac", "#67e8f9", "#5eead4"];
-export const CRANE_COLORS = ["#7ef5c9", "#b5ffe5", "#5eead4"];
+export const CRANE_COLORS = ["#5fd4b4", "#9be8d2", "#5eead4"];
 
 export interface PlannedPath {
   unit: string;
