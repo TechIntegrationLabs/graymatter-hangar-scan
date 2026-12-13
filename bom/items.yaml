@@ -1,0 +1,298 @@
+# Bill of materials line items for the hangar scan system.
+# qty: integer or an expression over `rovers`, `crane` (from config/fleet.yaml) and `spheres`
+#      (number of surveyed targets in config/survey_targets.yaml).
+# unit_price: point estimate in USD. low/high: range per unit (default: the unit price).
+# label: MFR manufacturer, RS reseller, EST estimate (basis stated in notes), ASM assumption.
+# sensors: perception sensors per unit counted against the limit of 20.
+# premium: true when the notes must hold a cost versus benefit justification.
+items:
+  # ------------------------------------------------------------------ platform
+  - id: ranger_mini
+    category: platform
+    item: Mobile scan platform (one per rover)
+    make_model: AgileX Ranger Mini 3.0
+    qty: rovers
+    unit_price: 13695.95
+    low: 13695.95
+    high: 20100
+    label: RS
+    source_url: https://www.trossenrobotics.com/ranger-mini-3-0
+    premium: true
+    notes: >-
+      Justification: a four-wheel independent-steer base with 100 kg payload (conservative of the 100 and 120 kg
+      listings) carries a 5.5 kg scanner on a 1.6 m mast with room to spare, and it can drive sideways and rotate in
+      place, which keeps station moves short in a cluttered hangar. Cheaper bases would also carry the load, but the
+      saving is small next to a USD 100k class scanner, and this one has a manufacturer URDF for the viewer. The robot
+      never positions a point: it only delivers the scanner to a standing place, so we pay for payload and
+      manoeuvrability, not for navigation accuracy.
+      Price: USD 13,695.95 at Trossen Robotics [RS]. High end is the UK reseller price of GBP 15,483.60 converted at
+      1.30 [ASM], which includes VAT and shipping.
+  - id: rover_dock
+    category: platform
+    item: Rover charging dock (one per rover)
+    make_model: AgileX Ranger Mini charging station with 10 A charger
+    qty: rovers
+    unit_price: 650
+    low: 400
+    high: 1100
+    label: EST
+    source_url: https://www.trossenrobotics.com/ranger-mini-3-0
+    notes: >-
+      Floor dock the rover returns to when its battery state of charge falls to 15 percent. Price is an estimate
+      [EST]: manufacturer charger accessories for this class of robot are listed at a few hundred dollars, and the
+      reseller page above does not list a separate dock price. Verify with Trossen or AgileX before purchase.
+  - id: rover_compute
+    category: platform
+    item: Rover onboard compute (one per rover)
+    make_model: Compact x86 mini PC, 8 core, 32 GB RAM, Wi-Fi 6
+    qty: rovers
+    unit_price: 900
+    low: 600
+    high: 1400
+    label: EST
+    source_url: https://www.asus.com/displays-desktops/nucs/
+    notes: >-
+      Runs the rover base driver, local safety stop and the scanner data relay to the edge PC. Price is an estimate
+      [EST] for a current mini PC of this class; the exact model is not fixed. Not a perception sensor.
+
+  # -------------------------------------------------------------------- sensor
+  - id: rtc500
+    category: sensor
+    item: Terrestrial laser scanner on each rover
+    make_model: Leica RTC500
+    qty: rovers
+    unit_price: 110000
+    low: 100000
+    high: 125000
+    label: EST
+    source_url: https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners
+    premium: true
+    sensors: 1
+    notes: >-
+      Justification: the RTC series is the only commercial scanner we found that combines a 360 by 300 degree dome,
+      85 m range, 1.2 mm plus 10 ppm range accuracy, 75 m target detection for sphere resection, and a 2 M point per
+      second rate. The target detection is what lets every station position itself from surveyed spheres, so this
+      scanner replaces robot localisation hardware. A BLK360 G2 class scanner (USD 25.8k at FLT Geosystems) is about
+      4 mm at 10 m and cannot meet a 3 mm coverage criterion; an RTC360 class unit (USD 82.8k and up) has 1.9 mm at
+      10 m against 1.5 mm for the RTC series.
+      Price: Leica does not publish RTC500 prices. Estimate [EST] USD 110k, inside the USD 100k to 140k band that
+      follows from the Leica shop price of the RTC360 LT (from USD 82,796.65, Nov 2024) and the RTC360 marketplace
+      price of USD 98,000 new. Low end assumes a trade-in or used unit, high end assumes a field package with
+      software.
+  - id: rtc700
+    category: sensor
+    item: Terrestrial laser scanner on the crane hook
+    make_model: Leica RTC700
+    qty: crane
+    unit_price: 130000
+    low: 115000
+    high: 140000
+    label: EST
+    source_url: https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners
+    premium: true
+    sensors: 1
+    notes: >-
+      Justification: the crane carries one scanner over the top of the object, where rovers cannot reach and where a
+      2 m mast would see only grazing angles. The RTC700 adds the 1.6 mm and 0.8 mm area-scan steps of the RTC series,
+      which the upper surfaces need because the standoff is longer there. One crane scanner replaces a gantry or
+      drone fleet, and drones were rejected because none publishes millimetre-class global accuracy for a whole
+      structure. The crane itself is existing hangar infrastructure and is not priced here.
+      Price: not published by Leica. Estimate [EST] USD 130k, above the RTC500 line because the RTC700 sits above it
+      in the series; the range stays inside the USD 100k to 140k band derived from the RTC360 anchors on the RTC500
+      line.
+  - id: geb_spare
+    category: spares
+    item: Spare scanner battery
+    make_model: Leica GEB461 battery
+    qty: rovers * 2
+    unit_price: 400
+    low: 250
+    high: 600
+    label: EST
+    source_url: https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners
+    notes: >-
+      Two spare batteries per rover so a scanner can be swapped without waiting for a 3 hour charge (charge time is an
+      assumption [ASM]; Leica does not publish it in the cited notes). Battery price is an estimate [EST] for a
+      Li-ion pack of this size.
+  - id: geb_charger
+    category: spares
+    item: Scanner battery charger
+    make_model: Leica GEB461 compatible charger
+    qty: rovers
+    unit_price: 450
+    low: 300
+    high: 800
+    label: EST
+    source_url: https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners
+    notes: >-
+      One charger per rover dock so spare batteries are always charging. Estimate [EST]; verify the charger part
+      number against the RTC500 kit contents.
+
+  # ----------------------------------------------------------------- structure
+  - id: rover_mast
+    category: structure
+    item: Scanner mast (one per rover)
+    make_model: Custom rigid carbon and aluminium mast with levelling plate, optical centre 1.60 m
+    qty: rovers
+    unit_price: 1500
+    low: 900
+    high: 3000
+    label: EST
+    source_url: https://shop.hexagonmi.com/na/en_BG/USD/Absolute-Tracker/c/laser-tracker
+    notes: >-
+      Fixed mast, 12 kg, bolted to the Ranger Mini deck, with a three screw levelling plate for the scanner. Tentative
+      estimate [EST]: a precision survey tripod is listed at USD 2,050 to 3,046 (Hexagon AT28 tripod), and a fixed
+      fabricated mast is priced at roughly half of that for the low and point values.
+  - id: crane_frame
+    category: structure
+    item: Scanner frame under the crane hook block
+    make_model: Custom damped rigid frame with inverted scanner mount, IMU and levelling plate, 120 kg
+    qty: crane
+    unit_price: 9000
+    low: 5000
+    high: 15000
+    label: EST
+    source_url: https://www.konecranes.com/
+    notes: >-
+      Holds the RTC700 inverted, 0.9 m below the hook block underside, with a tilt IMU and sway damping. Tentative
+      estimate [EST] for a fabricated steel and aluminium frame with the engineering to certify it for lifting; no
+      public price exists.
+  - id: crane_umbilical
+    category: structure
+    item: Crane head power and data link
+    make_model: 24 V festoon feed and fibre media converter to the hook block
+    qty: crane
+    unit_price: 3500
+    low: 2000
+    high: 7000
+    label: EST
+    source_url: https://www.konecranes.com/
+    notes: >-
+      Power for the scanner and a wired data link for the hook block. Tentative estimate [EST]; the festoon cable
+      route depends on the hangar and is the least certain part of this line.
+  - id: standoffs
+    category: structure
+    item: Wall standoff for each survey sphere
+    make_model: Stainless post with magnetic sphere seat, fixed to the wall at four heights
+    qty: spheres
+    unit_price: 60
+    low: 30
+    high: 240
+    label: EST
+    source_url: https://shop.hexagonmi.com/na/en_LV/USD/Supporti-riflettore/c/laser-tracker-reflector-holders
+    notes: >-
+      Spheres sit on posts at 1.5, 3.2, 9.0 and 15.0 m on the hangar walls. Tentative estimate [EST] for a fabricated
+      post and magnet seat. The high value is the Hexagon 1.5 inch magnetic reflector holder at USD 240 [MFR], the
+      upper bound if bought as a catalogue part.
+  - id: lift_rental
+    category: service
+    item: Boom or scissor lift rental for standoff installation
+    make_model: One week rental of an articulating boom lift, 18 m reach
+    qty: 1
+    unit_price: 2800
+    low: 1800
+    high: 5000
+    label: EST
+    source_url: https://www.unitedrentals.com/
+    notes: >-
+      One time cost to reach the 9 m and 15 m standoff positions. Estimate [EST] from typical weekly rental rates of
+      an 18 m class articulating boom lift; not a quote.
+  - id: standoff_labour
+    category: service
+    item: Standoff installation labour
+    make_model: Two person crew, about 20 minutes per standoff
+    qty: spheres
+    unit_price: 45
+    low: 25
+    high: 90
+    label: ASM
+    source_url: https://www.unitedrentals.com/
+    notes: >-
+      Assumed [ASM] two technicians at USD 70 per hour fully loaded, about 20 minutes per standoff including anchor
+      drilling at height. Not a quote.
+
+  # -------------------------------------------------------------------- target
+  - id: spheres
+    category: target
+    item: Survey reference sphere (passive, not a sensor)
+    make_model: Tiger Supplies 707-6-M-TS 145 mm magnetic scanning sphere
+    qty: spheres
+    unit_price: 95
+    low: 60
+    high: 180
+    label: EST
+    source_url: https://www.tigersupplies.com/
+    notes: >-
+      Passive targets, matte white, 145 mm. They do not count as perception sensors (the organisers' FAQ states that
+      fiducials are not sensors). The manufacturer page was not checked, so the price is an estimate [EST] for a
+      scanning sphere of this size.
+  - id: survey
+    category: service
+    item: One time survey of all sphere centres
+    make_model: Laser tracker survey service, target 0.5 mm per axis
+    qty: 1
+    unit_price: 7000
+    low: 4000
+    high: 14000
+    label: EST
+    source_url: https://revelationmachinery.com/?p=150247
+    notes: >-
+      A one time service, not a purchase, because buying a tracker (a used Leica AT960 was listed at USD 118,000) is
+      far more than the survey costs. Estimate [EST] of a two day crew with a laser tracker; a total station
+      rental is an alternative if 0.5 mm per axis is not required. The 0.5 mm survey accuracy is an assumption [ASM]
+      used in the simulation.
+
+  # ------------------------------------------------------------------- compute
+  - id: edge_pc
+    category: compute
+    item: Edge PC running the controller and simulator link
+    make_model: Rack or tower workstation, 16 core CPU, 64 GB RAM, no GPU required
+    qty: 1
+    unit_price: 4500
+    low: 3000
+    high: 8000
+    label: EST
+    source_url: https://www.dell.com/en-us/shop/workstations-isv-certified/sr/workstations
+    notes: >-
+      The controller is CPU only (ray casting, resection, planning). Estimate [EST] for a current workstation; no
+      specific model is required.
+
+  # ------------------------------------------------------------------- network
+  - id: wifi_ap
+    category: network
+    item: Wi-Fi 6 access point, ceiling or wall mount
+    make_model: Enterprise Wi-Fi 6 access point, PoE
+    qty: 6
+    unit_price: 550
+    low: 350
+    high: 1000
+    label: EST
+    source_url: https://store.ui.com/
+    notes: >-
+      Six access points cover the 80 by 72 m floor and the crane runway. Scanner data uploads over Wi-Fi 6
+      (assumed 0.5 s per million points [ASM]). Estimate [EST].
+  - id: poe_switch
+    category: network
+    item: Managed PoE+ switch with fibre uplink
+    make_model: 24 port managed PoE+ switch
+    qty: 1
+    unit_price: 900
+    low: 600
+    high: 1800
+    label: EST
+    source_url: https://store.ui.com/
+    notes: Powers the access points and links the edge PC. Estimate [EST].
+
+  # -------------------------------------------------------------------- spares
+  - id: spare_rover_parts
+    category: spares
+    item: Spare wheel module and cable kit
+    make_model: AgileX Ranger Mini spare parts set
+    qty: 1
+    unit_price: 2500
+    low: 1500
+    high: 4500
+    label: ASM
+    source_url: https://www.trossenrobotics.com/ranger-mini-3-0
+    notes: >-
+      Assumed [ASM] spare drive module and cabling for one rover. Not a quote.
