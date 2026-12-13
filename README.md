@@ -3,7 +3,7 @@
 Entry for the GrayMatter Robotics Hangar Scan Challenge. Candidate: Will Welsh. Unique ID: F6RMWX.
 
 An unknown object is placed somewhere in the hangar. A fleet of small rovers, each carrying a
-terrestrial laser scanner, plus scanners hung on a spreader beam under the hangar's existing
+terrestrial laser scanner, plus a cluster of scanners hung under the hangar's existing
 overhead crane, finds the object, scans it from as many stations as it needs, and writes one
 stitched point cloud.
 
@@ -84,8 +84,10 @@ from 25x to 500x), the report and the PLY download.
    crane share one mission clock.
 4. **Capture.** Stop, settle, scan. One azimuth sweep per station, with the angular step and the
    elevation window chosen per direction, so each surface is sampled once at the pitch it needs.
-   A sweep costs time per azimuth column, so the scanners under the crane hook split the circle
-   into arcs of equal sweep time and scan them side by side.
+   Scan time is head rotation. The mirror measures the direction ahead of the head and the one
+   behind it in the same turn, so a full circle costs half a turn and a window on one side costs
+   its whole width. The planner gives opposite directions the same step so they share one pass,
+   and the scanners under the crane hook each take a pair of opposite arcs at the same time.
 5. **Merge.** No cloud-to-cloud registration is needed, because every station is already in the
    surveyed hangar frame. Points are filtered by predicted error, incidence and distance to the
    building, then thinned best-first to an even 2.6 mm spacing. No meshing, no averaging, no
@@ -102,7 +104,7 @@ More detail: `docs/writeup.md` (also appended to the BOM PDF) and `docs/INTERFAC
 |---|---|---|
 | Scanner on each rover | Leica RTC500 terrestrial laser scanner, at 1.60 m on every other rover and at 0.65 m on the rest (to see undersides and pass under low bellies) | one per rover |
 | Rover | AgileX Ranger Mini 3.0 (four-wheel independent steering) | see `config/fleet.yaml` |
-| Overhead scanners | Leica RTC700, hung inverted on a spreader beam below the crane hook, 3 m apart | see `config/fleet.yaml` |
+| Overhead scanners | Leica RTC700, hung inverted side by side (0.6 m apart) on a frame below the crane hook | see `config/fleet.yaml` |
 | Carrier for it | The hangar's existing overhead crane, with an automation retrofit | existing |
 | Reference | 199 passive survey spheres on wall standoffs, surveyed once | not sensors |
 

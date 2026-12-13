@@ -22,6 +22,9 @@ sensors:
     rate:
       points_per_s: 2000000          # [MFR] 2 M pts/s
       full_dome_s_at_6mm: 100        # [MFR] ~1 min 40 s full dome at 6 mm@10 m
+      # The simulator turns this into 52.36 mirror turns per second (a full dome is half a head turn, one
+      # mirror turn per azimuth step, each turn measuring the column ahead and the column behind). A window
+      # on one side costs one turn per column; the pulse rate caps the turn rate at fine steps [ASM].
     noise:
       range_noise_mm: "0.2 @ 10 m, 0.4 @ 50 m"   # [MFR]
       range_accuracy: "1.2 mm + 10 ppm"           # [MFR] systematic (per station)
