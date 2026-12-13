@@ -55,6 +55,29 @@ class Grid2D:
         k = self.ij(xy)
         self.observed[k[:, 0], k[:, 1]] = True
 
+    def mark_observed_rays(self, origin_xy: np.ndarray, world: np.ndarray, z_band=(0.0, 2.1), az_bin=0.002) -> None:
+        """Mark floor cells swept by measured rays that stayed inside the rover's height band.
+
+        A return at height z in the band, seen from a scanner inside the band, means the ray
+        travelled the whole way inside the band, so the cells under it were looked across.
+        Low obstacles under such a ray still show up through their own returns (mark_points)."""
+        p = world[(world[:, 2] >= z_band[0]) & (world[:, 2] <= z_band[1])]
+        if len(p) == 0:
+            return
+        d = p[:, :2] - np.asarray(origin_xy)[None]
+        rng = np.hypot(d[:, 0], d[:, 1])
+        az = np.arctan2(d[:, 1], d[:, 0])
+        nb = int(round(2 * np.pi / az_bin))
+        k = np.clip(((az + np.pi) / (2 * np.pi) * nb).astype(int), 0, nb - 1)
+        rmax = np.zeros(nb)
+        np.maximum.at(rmax, k, rng)
+        steps = np.arange(0.0, rmax.max() + self.res, self.res * 0.5)
+        a = (np.arange(nb) + 0.5) / nb * 2 * np.pi - np.pi
+        rr, aa = np.meshgrid(steps, a)
+        ok = rr <= (rmax[:, None] - self.res)
+        xy = np.asarray(origin_xy)[None] + np.stack([rr[ok] * np.cos(aa[ok]), rr[ok] * np.sin(aa[ok])], 1)
+        self.mark_observed(xy)
+
     def clearance(self) -> np.ndarray:
         """Distance (m) from each cell to the nearest obstacle."""
         occ = self.static | self.dynamic

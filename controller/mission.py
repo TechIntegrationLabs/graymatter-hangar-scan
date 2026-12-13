@@ -218,8 +218,7 @@ class Mission:
     def discovery_scan(self, rec: StationRecord, step: float):
         win = (-np.pi, np.pi, np.radians(-60.0), np.radians(90.0), step)
         for pb, world, sigma in self.capture_all(rec, win, "discovery"):
-            floor = np.abs(world[:, 2]) < 0.03
-            self.grid.mark_observed(world[floor, :2])
+            self.grid.mark_observed_rays(np.asarray(rec.T_world_sensor)[:2, 3], world[np.isfinite(sigma)])
             fg = extract_foreground(pb, rec.pose, self.map, target_xyz=self.target_xyz,
                                     margin_m=float(self.cfg["discovery"].get("foreground_margin_m", 0.08)))
             mask = fg.fg_mask | fg.floor_mask
@@ -406,8 +405,7 @@ class Mission:
                                                 sigma=sigma[keep], sigma_max=float(self.cfg["export"].get(
                                                     "max_predicted_sigma_m", 0.0025)) * 0.6)
                         self.grid.mark_points(world[keep], z_max=2.1)
-                        floor = np.abs(world[:, 2]) < 0.03
-                        self.grid.mark_observed(world[floor, :2])
+                        self.grid.mark_observed_rays(np.asarray(rec.T_world_sensor)[:2, 3], world[np.isfinite(sigma)])
             est1 = self.surfels.estimated_coverage()
             gain_rate = (est1["estimated_well_sampled_m2"] - est0) / max((self.mission_time - t0) / 60.0, 1e-6)
             self.log(f"[nbv] round {rnd}: est. well-sampled {est1['estimated_well_sampled_m2']:.1f} m2 "

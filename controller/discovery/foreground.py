@@ -61,6 +61,8 @@ def extract_foreground(
         p = xyz[s:e].astype(np.float64)
         r = np.linalg.norm(p, axis=1)
         valid = (r >= min_range_m) & np.isfinite(r)
+        # mixed-pixel returns at depth edges float in free space: never evidence of an object
+        valid &= ~np.asarray(batch.mixed[s:e], bool)
         d_world = (p / np.maximum(r, 1e-9)[:, None]) @ Rm.T
         w = world[s:e]
         zq = q[s:e]
