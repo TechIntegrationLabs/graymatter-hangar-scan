@@ -461,7 +461,8 @@ class Mission:
         cover = np.zeros((g.nx, g.ny), bool)
         k = g.ij(over[:, :2])
         cover[k[:, 0], k[:, 1]] = True
-        cover = binary_dilation(cover, iterations=max(1, int(round(0.5 * self.surfels.voxel / g.res))))
+        # surfel centres are a voxel apart, the grid is finer: close the gaps in both directions
+        cover = binary_dilation(cover, iterations=max(2, int(round(self.surfels.voxel / g.res))))
         ij = np.argwhere(cover & self._reachable_free(unit))
         if len(ij) == 0:
             return None
