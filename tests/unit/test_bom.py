@@ -34,7 +34,7 @@ def test_counts_follow_fleet_yaml(ctx):
     by_id = {i.id: i for i in ctx.items}
     assert by_id["ranger_mini"].qty == fleet["rovers"]
     assert by_id["rtc500"].qty == fleet["rovers"]
-    assert by_id["rtc700"].qty == fleet["crane"]
+    assert by_id["rtc700"].qty == fleet["crane"] * fleet.get("crane_heads", 1)
     assert by_id["spheres"].qty == ctx.spheres
 
 
