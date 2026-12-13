@@ -1,9 +1,9 @@
 """Region-of-interest discovery from foreground points seen at several stations.
 
-Points are voxel-thinned per station (real points kept, no averaging), clustered with
-DBSCAN, and a cluster is accepted when it is seen from several stations or is large
-enough from one station (tiny objects). The ROI is the padded axis-aligned box of the
-accepted clusters, clipped to the floor area.
+Points are voxel-thinned per station (real points kept, no averaging), clustered as
+connected cells of a grid one cluster radius wide, and a cluster is accepted when it is
+seen from several stations or is large enough from one station (tiny objects).
+The ROI is the padded axis-aligned box of the accepted clusters, clipped to the floor area.
 """
 from __future__ import annotations
 
@@ -63,6 +63,8 @@ class RoiAccumulator:
         self._cnt: list[np.ndarray] = []
         self._sta: list[np.ndarray] = []
         self._stations: dict = {}
+        self._kept: tuple[np.ndarray, np.ndarray] | None = None  # box of accepted points
+        self._last: RoiResult | None = None  # valid until new points arrive
 
     @classmethod
     def from_config(cls, cfg: dict) -> RoiAccumulator:
@@ -79,40 +81,56 @@ class RoiAccumulator:
             if point_sets else np.zeros((0, 3), np.float32)
         thin, cnt = voxel_thin(pts, self.voxel)
         idx = self._stations.setdefault(station_id, len(self._stations))
+        if len(thin) and self._kept is not None:
+            # Accepted clusters stay accepted, so a point inside their box cannot move the box.
+            out = ((thin < self._kept[0]) | (thin > self._kept[1])).any(1)
+            thin, cnt = thin[out], cnt[out]
         if len(thin):
             self._pts.append(thin)
             self._cnt.append(cnt)
             self._sta.append(np.full(len(thin), idx, np.int32))
+            self._last = None
+
+    def _labels(self, pts: np.ndarray) -> np.ndarray:
+        """Cluster label per point: connected cells of an eps-sized grid (26-neighbour)."""
+        from scipy import ndimage
+
+        k = np.floor(pts.astype(np.float64) / self.eps).astype(np.int64)
+        k -= k.min(0)
+        occ = np.zeros(tuple(k.max(0) + 1), bool)
+        occ[k[:, 0], k[:, 1], k[:, 2]] = True
+        lab, _ = ndimage.label(occ, structure=np.ones((3, 3, 3), bool))
+        return lab[k[:, 0], k[:, 1], k[:, 2]] - 1
 
     def compute(self) -> RoiResult:
-        import open3d as o3d
-
+        if self._last is not None:
+            return self._last
         if not self._pts:
             return RoiResult(False, message="no foreground points")
         pts = np.concatenate(self._pts)
         cnt = np.concatenate(self._cnt)
         sta = np.concatenate(self._sta)
+        self._pts, self._cnt, self._sta = [pts], [cnt], [sta]
         if len(pts) < self.min_pts:
             return RoiResult(False, message="too few foreground points")
-        pcd = o3d.geometry.PointCloud(o3d.utility.Vector3dVector(pts.astype(np.float64)))
-        labels = np.asarray(pcd.cluster_dbscan(eps=self.eps, min_points=self.min_pts, print_progress=False))
-        keep = np.zeros(len(pts), bool)
-        n_ok = n_bad = 0
-        for lab in range(labels.max() + 1 if len(labels) and labels.max() >= 0 else 0):
-            m = labels == lab
-            views = len(np.unique(sta[m]))
-            per_station = np.bincount(sta[m], weights=cnt[m]) if m.any() else np.zeros(1)
-            if views >= self.views or per_station.max() >= self.single_view_points:
-                keep |= m
-                n_ok += 1
-            else:
-                n_bad += 1
+        labels = self._labels(pts)
+        n_lab = int(labels.max()) + 1
+        n_sta = len(self._stations)
+        size = np.bincount(labels, minlength=n_lab)
+        raw = np.bincount(labels * n_sta + sta, weights=cnt, minlength=n_lab * n_sta).reshape(n_lab, n_sta)
+        views = (raw > 0).sum(1)
+        big = size >= self.min_pts
+        good = big & ((views >= self.views) | (raw.max(1) >= self.single_view_points))
+        n_ok, n_bad = int(good.sum()), int((big & ~good).sum())
+        keep = good[labels]
         if not keep.any():
             return RoiResult(False, n_clusters=0, n_rejected=n_bad, message="no persistent cluster")
         kp = pts[keep]
+        self._kept = (kp.min(0), kp.max(0))
         lo = kp.min(0).astype(float) - self.pad
         hi = kp.max(0).astype(float) + self.pad
         lo[0], hi[0] = max(lo[0], FLOOR_X[0]), min(hi[0], FLOOR_X[1])
         lo[1], hi[1] = max(lo[1], FLOOR_Y[0]), min(hi[1], FLOOR_Y[1])
         lo[2], hi[2] = max(lo[2], 0.0), min(hi[2], EAVES_Z)
-        return RoiResult(True, lo, hi, kp, n_ok, n_bad)
+        self._last = RoiResult(True, lo, hi, kp, n_ok, n_bad)
+        return self._last
