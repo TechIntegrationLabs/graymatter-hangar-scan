@@ -136,7 +136,7 @@ def test_rate_limit(tmp_path):
 
 
 # ------------------------------------------------------------------ full lifecycle with the fakes
-def test_lifecycle_and_downloads(tmp_path):
+def test_lifecycle_and_downloads(tmp_path, monkeypatch):
     cfg = make_cfg(tmp_path)
     with TestClient(create_app(cfg)) as c:
         r = upload(c, stl_bytes(box()), seed="7", email="judge@example.org")
@@ -144,7 +144,8 @@ def test_lifecycle_and_downloads(tmp_path):
         jid = r.json()["job_id"]
         first = c.get(f"/api/jobs/{jid}").json()
         assert first["state"] in ("queued", "running") and first["validation"]["triangles"] == 12
-        assert "email" not in json.dumps(first) and "judge" not in json.dumps(c.get("/api/jobs").json())
+        assert "email" not in json.dumps(first)
+        assert c.get("/api/jobs").status_code == 404  # no public listing: a job id is a capability
         j = wait_state(c, jid, {"done", "failed"})
         assert j["state"] == "done", j
         assert j["report"]["seed"] == 7 and j["report"]["collisions"]["count"] == 1
@@ -165,7 +166,10 @@ def test_lifecycle_and_downloads(tmp_path):
         assert c.get(f"/runs/{jid}/controller/object.ply").status_code == 404
         assert c.get(f"/runs/{jid}/input/object.stl").status_code == 404
         assert c.delete(f"/api/jobs/{jid}").status_code == 409
-        assert any(x["id"] == jid for x in c.get("/api/jobs").json()["jobs"])
+        monkeypatch.setenv("HANGAR_ADMIN_TOKEN", "s3cret-admin")
+        assert c.get("/api/jobs", headers={"X-Admin-Token": "wrong"}).status_code == 404
+        listing = c.get("/api/jobs", headers={"X-Admin-Token": "s3cret-admin"}).json()
+        assert any(x["id"] == jid for x in listing["jobs"]) and "judge" not in json.dumps(listing)
 
 
 def test_traversal_is_impossible(tmp_path):
@@ -269,7 +273,7 @@ def test_quality_invalid_rejected(tmp_path):
     with TestClient(create_app(make_cfg(tmp_path))) as c:
         r = upload(c, stl_bytes(box()), quality="ultra")
         assert r.status_code == 422 and "quality" in r.json()["detail"]
-        assert c.get("/api/jobs").json()["jobs"] == []
+        assert c.get(f"/api/jobs/{'0' * 16}").status_code == 404  # nothing was queued
 
 
 def test_old_database_without_quality_column_opens(tmp_path):

@@ -214,7 +214,15 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         return {"job_id": job_id, "url": f"/?job={job_id}"}
 
     @app.get("/api/jobs")
-    def list_jobs(limit: int = 50):
+    def list_jobs(request: Request, limit: int = 50):
+        # A job id is the only key to a job's files and its cancel button, so the listing is for
+        # the operator only: off unless HANGAR_ADMIN_TOKEN is set, and then it needs that token.
+        import os
+
+        token = os.environ.get("HANGAR_ADMIN_TOKEN") or ""
+        given = request.headers.get("x-admin-token") or ""
+        if not token or not secrets.compare_digest(given.encode(), token.encode()):
+            raise HTTPException(404, "Not found.")
         return {"jobs": store().list_recent(max(1, min(limit, 200)))}
 
     @app.get("/api/jobs/{job_id}")
