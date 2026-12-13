@@ -36,7 +36,7 @@ WALL_TARGET_XY = (45.0, -30.0)  # beyond the +X inner wall (x = 40), same y as r
 def _line(label: str, uid: str, target, ack) -> str:
     kinds = ",".join(s.kind for s in ack.safety) or "-"
     est = ack.odometry[0].pose_estimate if ack.odometry else None
-    est_s = "(%.2f, %.2f)" % (est[0], est[1]) if est else "n/a"
+    est_s = f"({est[0]:.2f}, {est[1]:.2f})" if est else "n/a"
     return (f"[{label}] {uid} -> ({target[0]:.1f}, {target[1]:.1f}): ok={ack.ok} t={ack.t:.2f}s "
             f"safety={kinds} est_after={est_s} msg='{ack.message}'")
 
