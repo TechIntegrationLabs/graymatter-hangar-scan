@@ -3,8 +3,9 @@
 Entry for the GrayMatter Robotics Hangar Scan Challenge. Candidate: Will Welsh. Unique ID: F6RMWX.
 
 An unknown object is placed somewhere in the hangar. A fleet of small rovers, each carrying a
-terrestrial laser scanner, plus one scanner hung from the hangar's existing overhead crane, finds
-the object, scans it from as many stations as it needs, and writes one stitched point cloud.
+terrestrial laser scanner, plus scanners hung on a spreader beam under the hangar's existing
+overhead crane, finds the object, scans it from as many stations as it needs, and writes one
+stitched point cloud.
 
 The idea in one line: **track the sensor, not the robot.** Passive survey spheres on the walls are
 measured once. At every stop the scanner measures those spheres itself and solves its own pose, so
@@ -49,7 +50,13 @@ Outputs land in `runs/demo/` (or `$HANGAR_RUNS_DIR/demo/`):
 | `replay.json` | Timeline for the viewer |
 | `sim/collisions.jsonl` | Every collision with time, unit, parts and position |
 
-Fleet size is set in `config/fleet.yaml`, or per run with `--rovers N --crane 0|1`.
+Fleet size is set in `config/fleet.yaml`, or per run with `--rovers N --crane 0|1 --crane-heads N`
+(scanners under the crane hook). `--quality fast` gives a coarse preview in a fraction of the time;
+the default `full` is the 3 mm scan.
+
+To see collision detection at work (normal runs have none), there is a deliberately unsafe
+stand-in controller that drives one rover into the object, one into a wall and one into another
+rover: see `docs/agents/C1_collision_demo.md`.
 
 ### Viewer and upload service
 
@@ -72,12 +79,16 @@ from 25x to 500x), the report and the PLY download.
    covariance). The same solve estimates the scanner's range constant for that setup and removes it.
 3. **Planning.** The controller keeps a surface model made only of its own points: 15 cm patches,
    each with a bitmap of 2.5 mm cells. Candidate stations are scored by how many missing cells they
-   would fill per second, including travel. Rovers and the crane share one mission clock.
+   would fill per second, including travel. Rovers first circle the object's footprint so that no
+   side goes unseen, then every unit keeps planning until no view is worth its time. Rovers and the
+   crane share one mission clock.
 4. **Capture.** Stop, settle, scan. One azimuth sweep per station, with the angular step and the
    elevation window chosen per direction, so each surface is sampled once at the pitch it needs.
+   A sweep costs time per azimuth column, so the scanners under the crane hook split the circle
+   into arcs of equal sweep time and scan them side by side.
 5. **Merge.** No cloud-to-cloud registration is needed, because every station is already in the
    surveyed hangar frame. Points are filtered by predicted error, incidence and distance to the
-   building, then thinned best-first to an even 2.2 mm spacing. No meshing, no averaging, no
+   building, then thinned best-first to an even 2.6 mm spacing. No meshing, no averaging, no
    synthetic points.
 6. **Evaluation and audit.** After the controller exits, the evaluator compares the PLY with the
    object file, and the audit recomputes every output row from the simulator's signed packets and
@@ -89,9 +100,9 @@ More detail: `docs/writeup.md` (also appended to the BOM PDF) and `docs/INTERFAC
 
 | Role | Product | Count |
 |---|---|---|
-| Scanner on each rover | Leica RTC500 terrestrial laser scanner | one per rover |
+| Scanner on each rover | Leica RTC500 terrestrial laser scanner, at 1.60 m on every other rover and at 0.65 m on the rest (to see undersides and pass under low bellies) | one per rover |
 | Rover | AgileX Ranger Mini 3.0 (four-wheel independent steering) | see `config/fleet.yaml` |
-| Overhead scanner | Leica RTC700, hung inverted below the crane hook | 1 |
+| Overhead scanners | Leica RTC700, hung inverted on a spreader beam below the crane hook, 3 m apart | see `config/fleet.yaml` |
 | Carrier for it | The hangar's existing overhead crane, with an automation retrofit | existing |
 | Reference | 199 passive survey spheres on wall standoffs, surveyed once | not sensors |
 
@@ -145,6 +156,8 @@ tests/       unit, property and compliance tests
 
 - The underside of an object resting on the floor cannot be seen. The report gives coverage over
   the observable surface next to total coverage.
+- No scanner in the fleet fits under a surface lower than about 0.6 m (a vehicle floor pan, the
+  base of a machine), so such undersides are missed even where a sight line exists.
 - Crane speeds and sway behaviour are assumptions, labelled as such in `config/platforms.yaml`.
 - The Leica scanner model in the viewer is built from datasheet dimensions (no public CAD).
 - Times in reports are simulated mission time. Wall-clock time is reported separately.
