@@ -189,3 +189,35 @@ Open items for Will
   fix; agents use Git Bash's git meanwhile.
 - No GitHub remote yet; creating one needs your OK (rule 9).
 - `public/hangar.stl` is committed (organizer file). Decide before publishing the repo.
+
+## Sun 2026-12-13 05:50: first full 787 result with true metrics
+
+Run `b787_f` (6 rovers, crane with one scanner, seed 1, commit e4956a4). All numbers from
+`report.json`, `eval/metrics.json` and `audit/audit.json` of that run.
+
+| Metric | Value |
+|---|---|
+| Simulated mission time | 55.0 min (51 stations) |
+| Wall clock | 203.7 min (export 68 min, run shared the CPU with other jobs) |
+| Coverage at 3 mm (true) | 76.5% |
+| Coverage at 1 / 2 / 5 / 10 / 100 mm | 21.2 / 71.4 / 79.0 / 83.7 / 90.9% |
+| RMS error, points within 100 mm | 0.59 mm (median 0.37, p95 1.20, p99 1.69) |
+| Output points | 198,222,486 (2.58 GB PLY) |
+| Points beyond 100 mm | 51,823 (0.026%) |
+| Duplicates under 0.5 mm | 0.00% |
+| Nearest-neighbour spacing | median 2.39 mm, IQR 0.29 mm |
+| Collisions | 0 |
+| Provenance audit | pass, all 198,222,486 rows recomputed from 745 signed packets |
+| Controller's own estimate | 80.7% (labelled estimated; true value is 76.5%) |
+
+Coverage at 3 mm by region: vertical fin 96.8%, horizontal tail 93.9%, left wing 84.1%, right wing
+82.0%, lower fuselage 73.0%, nacelles 72.1%, upper fuselage 70.9%, landing gear 53.7%.
+
+What it says:
+- The rovers finished at 18.4 min. The single crane scanner then worked alone until 55.0 min.
+  That is the reason for several scanners under the hook (run `b787_g`, in progress).
+- Upper fuselage and nacelles are the largest remaining areas.
+- The audit now streams packets file by file (commit 956c195) and the evaluator's tiled search
+  is faster (10.5 min for this cloud).
+- A forced-collision demo exists (`docs/agents/C1_collision_demo.md`): object, wall and
+  rover-to-rover contacts are each detected, logged with time and parts, and drawn in the viewer.
