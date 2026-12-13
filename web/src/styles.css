@@ -186,6 +186,7 @@ input[type="range"]:focus-visible { outline: 2px solid var(--cyan); outline-offs
 .fl-sw.crane { border-radius: 2px; transform: rotate(45deg) scale(0.85); }
 .fl-id { font-weight: 650; flex: none; }
 .fl-prod { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fl-n { color: var(--muted); white-space: nowrap; font-size: 11.5px; }
 .cloud-note { position: absolute; left: 12px; top: 68px; z-index: 3; padding: 8px 12px; border-radius: 10px; background: rgba(15, 26, 46, 0.92); border: 1px solid var(--amber); color: var(--amber); font-size: 12.5px; max-width: min(70vw, 420px); }
 .warn-text { color: var(--amber); }
 .sensor-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

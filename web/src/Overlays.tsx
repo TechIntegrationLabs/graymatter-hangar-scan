@@ -6,7 +6,7 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { ASSET_BASE } from "./assets";
-import { fmtClock, sampleTrack, type Num3, type Run, type Sample, type Track } from "./model";
+import { CRANE_HEAD_SPACING, fmtClock, sampleTrack, type Num3, type Run, type Sample, type Track } from "./model";
 import { clock, useStore } from "./store";
 
 export const ROOF_Z = 24.5;
@@ -360,7 +360,9 @@ export function FovWedges({ run }: { run: Run }) {
   const groups = useRef<Record<string, THREE.Group | null>>({});
   const flips = useRef<Record<string, THREE.Group | null>>({});
   const meshes = useRef<Record<string, { fill: THREE.Mesh | null; edge: THREE.LineSegments | null; id: number }>>({});
-  const units = useMemo(() => [...new Set(run.captures.map((c) => c.unit))], [run]);
+  // one wedge per unit AND sensor, so a multi-head crane shows one wedge per capturing head, each at its own capture origin
+  const keyOf = (c: { unit: string; sensor: string }) => `${c.unit}|${c.sensor}`;
+  const units = useMemo(() => [...new Set(run.captures.map(keyOf))], [run]);
   useFrame(() => {
     const t = clock.t;
     for (const u of units) {
@@ -368,7 +370,7 @@ export function FovWedges({ run }: { run: Run }) {
       const flip = flips.current[u];
       const m = meshes.current[u];
       if (!g || !flip || !m || !m.fill || !m.edge) continue;
-      const idx = run.captures.findIndex((c) => c.unit === u && t >= c.t0 && t <= c.t1 && c.pos);
+      const idx = run.captures.findIndex((c) => keyOf(c) === u && t >= c.t0 && t <= c.t1 && c.pos);
       const cap = idx >= 0 ? run.captures[idx] : null;
       if (!cap || !cap.pos || !show) {
         g.visible = false;
@@ -386,7 +388,7 @@ export function FovWedges({ run }: { run: Run }) {
       }
       let yaw = cap.yaw;
       if (yaw === null) {
-        const tr = run.tracks[u];
+        const tr = run.tracks[cap.unit];
         if (tr) yaw = sampleTrack(tr, t, { x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 } as Sample).yaw;
       }
       g.visible = true;
@@ -401,7 +403,7 @@ export function FovWedges({ run }: { run: Run }) {
   return (
     <>
       {units.map((u) => {
-        const color = unitColor(run, u);
+        const color = unitColor(run, u.split("|")[0]);
         return (
           <group key={u} ref={(g) => void (groups.current[u] = g)} visible={false}>
             <group ref={(g) => void (flips.current[u] = g)}>
@@ -432,7 +434,8 @@ const MAX_SCAN_LINES = 80;
 export function TargetScans({ run }: { run: Run }) {
   const show = useStore((s) => s.layers.fov);
   const objs = useRef<Record<string, { lines: THREE.LineSegments | null; ring: THREE.Mesh | null; id: number }>>({});
-  const units = useMemo(() => [...new Set(run.targetScans.map((x) => x.unit))], [run]);
+  const keyOf = (x: { unit: string; sensor: string }) => `${x.unit}|${x.sensor}`;
+  const units = useMemo(() => [...new Set(run.targetScans.map(keyOf))], [run]);
   const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
   const geos = useMemo(() => {
     const out: Record<string, THREE.BufferGeometry> = {};
@@ -451,9 +454,10 @@ export function TargetScans({ run }: { run: Run }) {
     for (const u of units) {
       const o = objs.current[u];
       if (!o || !o.lines || !o.ring) continue;
-      const idx = run.targetScans.findIndex((x) => x.unit === u && t >= x.t0 && t <= x.t1);
-      const info = run.units.find((x) => x.id === u);
-      const tr = run.tracks[u];
+      const unitId = u.split("|")[0];
+      const idx = run.targetScans.findIndex((x) => keyOf(x) === u && t >= x.t0 && t <= x.t1);
+      const info = run.units.find((x) => x.id === unitId);
+      const tr = run.tracks[unitId];
       if (idx < 0 || !show || !tr) {
         o.lines.visible = false;
         o.ring.visible = false;
@@ -462,7 +466,17 @@ export function TargetScans({ run }: { run: Run }) {
       const sc = run.targetScans[idx];
       sampleTrack(tr, sc.t0, tmp);
       // sensor height: crane pose is the optical centre, a rover scanner sits 1.6 m above its floor pose
-      const sx = tmp.x, sy = tmp.y, sz = info?.kind === "crane" ? tmp.z : tmp.z + (info?.mastZ ?? 1.6);
+      let sx = tmp.x, sy = tmp.y;
+      const sz = info?.kind === "crane" ? tmp.z : tmp.z + (info?.mastZ ?? 1.6);
+      if (info?.kind === "crane" && info.sensors.length > 1) {
+        // a multi-head crane track is the hook: offset to this sensor's head along the carrier's local Y
+        const hi = info.sensors.indexOf(sc.sensor);
+        if (hi >= 0) {
+          const off = (hi - (info.sensors.length - 1) / 2) * CRANE_HEAD_SPACING;
+          sx -= Math.sin(tmp.yaw) * off;
+          sy += Math.cos(tmp.yaw) * off;
+        }
+      }
       if (o.id !== idx) {
         o.id = idx;
         const order = run.targets
@@ -489,7 +503,7 @@ export function TargetScans({ run }: { run: Run }) {
   return (
     <>
       {units.map((u) => {
-        const color = unitColor(run, u);
+        const color = unitColor(run, u.split("|")[0]);
         return (
           <group key={u}>
             <lineSegments ref={(l) => void ((objs.current[u] ??= { lines: null, ring: null, id: -1 }).lines = l)} geometry={geos[u]} frustumCulled={false} visible={false}>

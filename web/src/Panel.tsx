@@ -187,7 +187,7 @@ export default function Panel({ run, report }: { run: Run; report: Report | null
           <ul className="fleet-list">
             {run.units.map((u) => (
               <li key={u.id}>
-                <div className="fl-head"><i className="sw" style={{ background: u.color }} /><b>{u.id}</b><span className="dim"> {u.kind}</span></div>
+                <div className="fl-head"><i className="sw" style={{ background: u.color }} /><b>{u.id}</b><span className="dim"> {u.kind}{u.kind === "crane" && u.sensors.length > 1 ? `, ${u.sensors.length} scanners` : ""}</span></div>
                 {u.product && <div className="fl-product">{u.product}</div>}
                 {u.sensors.length > 0 && <div className="dim small">sensors: {u.sensors.join(", ")}</div>}
               </li>
