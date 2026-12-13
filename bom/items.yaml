@@ -102,7 +102,7 @@ items:
       software.
   - id: rtc700
     category: sensor
-    item: Terrestrial laser scanner on the crane hook
+    item: Terrestrial laser scanner under the crane hook (one per head on the spreader beam)
     make_model: Leica RTC700
     qty: crane_heads
     unit_price: 130000
@@ -113,11 +113,15 @@ items:
     premium: true
     sensors: 1
     notes: >-
-      Justification: the crane carries one scanner over the top of the object, where rovers cannot reach and where a
-      2 m mast would see only grazing angles. The RTC700 adds the 1.6 mm and 0.8 mm area-scan steps of the RTC series,
-      which the upper surfaces need because the standoff is longer there. One crane scanner replaces a gantry or
-      drone fleet, and drones were rejected because none publishes millimetre-class global accuracy for a whole
-      structure. The crane itself is existing hangar infrastructure and is not priced here.
+      Justification: the crane carries the scanners over the top of the object, where rovers cannot reach and where a
+      2 m mast would see only grazing angles. The RTC700 adds the 1.6 mm step of the RTC series, which the upper
+      surfaces need because the standoff is longer there. A spinning-mirror scanner takes a fixed time per azimuth
+      column, so one scanner over a wing spends most of a station turning; several scanners on one beam each sweep
+      a share of the circle at the same time, and the station takes that share of the time. In the first full 787
+      run (b787_f) a single crane scanner worked on alone for 37 minutes after the six rovers had stopped. The
+      crane with its scanners replaces a gantry or drone fleet, and drones were rejected because none publishes
+      millimetre-class global accuracy for a whole structure. The crane itself is existing hangar infrastructure
+      and is not priced here.
       Price: not published by Leica. Estimate [EST] USD 130k, above the RTC500 line because the RTC700 sits above it
       in the series; the range stays inside the USD 100k to 140k band derived from the RTC360 anchors on the RTC500
       line.
@@ -169,8 +173,8 @@ items:
       than about 1.2 m. The short riser costs less than the mast; the line keeps one price for both.
   - id: crane_frame
     category: structure
-    item: Scanner frame under the crane hook block
-    make_model: Custom damped rigid frame with inverted scanner mount, IMU and levelling plate, 120 kg
+    item: Scanner spreader beam under the crane hook block
+    make_model: Custom damped rigid spreader beam with inverted scanner mounts 3 m apart, IMU and levelling plate, 120 to 180 kg
     qty: crane
     unit_price: 9000
     low: 5000
@@ -178,7 +182,9 @@ items:
     label: EST
     source_url: https://www.konecranes.com/
     notes: >-
-      Holds the RTC700 inverted, 0.9 m below the hook block underside, with a tilt IMU and sway damping. Tentative
+      Holds each RTC700 inverted, 0.9 m below the hook block underside, with a tilt IMU and sway damping. The beam
+      only has to carry the scanners: each one finds its own position from the survey spheres at every station, so
+      beam flex and hook sway do not enter the point positions. Tentative
       estimate [EST] for a fabricated steel and aluminium frame with the engineering to certify it for lifting; no
       public price exists.
   - id: crane_umbilical
