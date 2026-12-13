@@ -205,6 +205,8 @@ def build_report(run_dir: Path, info: dict) -> dict:
         "audit_pass": None if audit is None else bool(audit.get("passed")),
         "audit_failures": None if audit is None else audit.get("failures"),
         "sensors_used": sensors,
+        "unit_time_s": _field(ctl_rep, "unit_time_s"),
+        "stations": _field(ctl_rep, "stations"),
         "exit_codes": info.get("exit_codes"),
         "versions": _versions(),
         "null_reasons": missing,

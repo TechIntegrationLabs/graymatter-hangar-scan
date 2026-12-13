@@ -77,7 +77,7 @@ from 25x to 500x), the report and the PLY download.
    elevation window chosen per direction, so each surface is sampled once at the pitch it needs.
 5. **Merge.** No cloud-to-cloud registration is needed, because every station is already in the
    surveyed hangar frame. Points are filtered by predicted error, incidence and distance to the
-   building, then thinned to one best measurement per 1.5 mm cell. No meshing, no averaging, no
+   building, then thinned best-first to an even 2.2 mm spacing. No meshing, no averaging, no
    synthetic points.
 6. **Evaluation and audit.** After the controller exits, the evaluator compares the PLY with the
    object file, and the audit recomputes every output row from the simulator's signed packets and
