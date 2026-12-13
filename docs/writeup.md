@@ -12,6 +12,8 @@ Nothing about the object is given to the controller. It first scans the empty fl
 
 Detail scanning is next-best-view planning on a surfel model built only from the system's own measurements. Each 15 cm patch holds a bitmap of 2.5 mm cells, and a cell is good when a point of acceptable predicted accuracy has landed in it. Candidate stations are ray-cast against the model, ranked by new good cells per unit of time including travel, and chosen by lazy greedy selection with a 2-opt route. Paths run only through floor the system has itself observed to be free, so unobserved floor is never treated as safe.
 
+A model built only from measurements cannot ask for surface it has never seen, so two walks come before the gain-driven planning. Rovers first stand at intervals around the object's footprint. The rovers with the low scanner mount then drive under every raised part they fit beneath and look up from stations at most 3.5 m apart. In an earlier 787 run without the second walk, the fuselage underside between the nose gear and the wing was 70 to 100 percent unmeasured, because a belly 2 m above the floor is only seen at a grazing angle from beside it.
+
 Rovers never scan while moving. Each station is one azimuth sweep, split into runs of constant angular step, so every direction is visited once at the step its surfaces need. The rovers and the crane run on a shared mission clock: the unit with the lowest clock moves next, so nobody plans with information a teammate has not yet measured.
 
 ## Position estimation
