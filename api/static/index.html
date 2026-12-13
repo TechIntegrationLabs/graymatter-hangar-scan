@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hangar scan</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --txt:#e2e8f0; --mut:#94a3b8; --cy:#22d3ee; --bl:#3b82f6; --ok:#34d399; --bad:#f87171; --warn:#fbbf24; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:16px/1.5 system-ui,Segoe UI,Roboto,sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { font-size:1.5rem; margin:.2em 0; } h1 span { color:var(--cy); }
+  p.lead { color:var(--mut); margin-top:0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:16px 0; }
+  label { display:block; color:var(--mut); font-size:.9rem; margin:12px 0 4px; }
+  input[type=file], input[type=number], input[type=email] { width:100%; min-height:44px; padding:10px; background:var(--bg); color:var(--txt); border:1px solid var(--line); border-radius:8px; font:inherit; }
+  button, a.btn { display:inline-flex; align-items:center; justify-content:center; min-height:44px; min-width:44px; padding:0 18px; border:0; border-radius:8px; background:linear-gradient(90deg,var(--cy),var(--bl)); color:#04101f; font:600 1rem system-ui; cursor:pointer; text-decoration:none; }
+  button.sec, a.btn.sec { background:transparent; color:var(--cy); border:1px solid var(--cy); }
+  button:disabled { opacity:.5; cursor:wait; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:99px; font-size:.85rem; font-weight:600; background:var(--line); }
+  .pill.queued { color:var(--warn); } .pill.running { color:var(--cy); } .pill.done { color:var(--ok); } .pill.failed,.pill.cancelled { color:var(--bad); }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; overflow-x:auto; font-size:.8rem; max-height:180px; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; } td { padding:4px 0; border-bottom:1px solid var(--line); } td:last-child { text-align:right; }
+  .err { color:var(--bad); } .hide { display:none; }
+  .scroll { overflow-x:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hangar <span>scan</span></h1>
+  <p class="lead">Upload an object STL (metres, +Z up, placed inside the hangar). A simulated autonomous scan runs in the background. Keep this page's link to come back for the results.</p>
+
+  <form id="f" class="card">
+    <label for="file">Object STL</label>
+    <input id="file" name="file" type="file" accept=".stl" required>
+    <label for="seed">Seed (optional)</label>
+    <input id="seed" name="seed" type="number" min="0" value="0" inputmode="numeric">
+    <label for="email">Email (optional, stored with the job only; nothing is sent)</label>
+    <input id="email" name="email" type="email" autocomplete="email">
+    <div class="row"><button id="go" type="submit">Start scan</button></div>
+    <p id="ferr" class="err hide"></p>
+  </form>
+
+  <section id="job" class="card hide">
+    <div>Job <code id="jid"></code> <span id="state" class="pill"></span></div>
+    <p id="prog" class="lead"></p>
+    <div class="scroll"><table id="facts"></table></div>
+    <pre id="log" class="hide"></pre>
+    <div id="links" class="row"></div>
+    <div class="row"><button id="cancel" class="sec hide" type="button">Cancel job</button></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let jobId = new URLSearchParams(location.search).get("job"), timer = null, viewer = false;
+const FILES = [["report.json","Report"],["replay.json","Replay data"],["metrics.json","Metrics"],["audit.json","Audit"],["collisions.json","Collisions"],["preview.ply","Preview cloud (PLY)"],["object.ply","Full cloud (PLY)"],["runner.log","Run log"]];
+const fmt = (v) => (v === null || v === undefined) ? "n/a" : (typeof v === "number" ? (Math.round(v*100)/100).toString() : String(v));
+fetch("/api/health").then(r => r.json()).then(h => { viewer = !!h.viewer; if (jobId) poll(); }).catch(() => { if (jobId) poll(); });
+
+$("f").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("ferr").classList.add("hide"); $("go").disabled = true;
+  try {
+    const r = await fetch("/api/jobs", { method: "POST", body: new FormData($("f")) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof j.detail === "string" ? j.detail : "Upload failed (" + r.status + ")");
+    jobId = j.job_id; history.replaceState(null, "", "/?job=" + jobId); poll();
+  } catch (err) { $("ferr").textContent = err.message; $("ferr").classList.remove("hide"); }
+  $("go").disabled = false;
+});
+$("cancel").addEventListener("click", async () => { if (jobId) { await fetch("/api/jobs/" + jobId, { method: "DELETE" }); poll(); } });
+
+async function poll() {
+  clearTimeout(timer); if (!jobId) return;
+  let j;
+  try { const r = await fetch("/api/jobs/" + jobId); if (!r.ok) throw new Error(r.status === 404 ? "No such job." : "HTTP " + r.status); j = await r.json(); }
+  catch (err) { $("job").classList.remove("hide"); $("jid").textContent = jobId; $("prog").textContent = err.message; return; }
+  $("job").classList.remove("hide"); $("jid").textContent = j.job_id;
+  $("state").textContent = j.state; $("state").className = "pill " + j.state;
+  const p = j.progress || {};
+  let txt = j.state === "queued" ? "Queued, position " + fmt(j.queue_position) + "." : (j.state === "running" ? "Running" + (p.round ? ", planning round " + p.round + (p.rounds_total ? " of " + p.rounds_total : "") : "") + "." : (j.error || "Finished."));
+  $("prog").textContent = txt;
+  const v = j.validation || {}, rows = [["Triangles", v.triangles], ["Surface area (m2)", v.area_m2], ["Size (m)", v.bbox_size && v.bbox_size.join(" x ")], ["Run time (s)", j.timings && j.timings.run_s]];
+  const rep = j.report;
+  if (rep) { rows.push(["Mission time (s)", rep.mission_time_s], ["Wall clock (s)", rep.wall_clock_s], ["Collisions", rep.collisions && rep.collisions.count], ["Audit passed", rep.audit_pass]); }
+  $("facts").innerHTML = rows.map(r => "<tr><td>" + r[0] + "</td><td>" + fmt(r[1]) + "</td></tr>").join("");
+  const lines = (p.last_lines || []); $("log").textContent = lines.join("\n"); $("log").classList.toggle("hide", !lines.length);
+  const L = $("links"); L.innerHTML = "";
+  if (j.state === "done" || j.state === "failed") {
+    for (const [f, label] of FILES) if (f === "collisions.json" ? (j.files || []).includes("report.json") : (j.files || []).includes(f)) {
+      const a = document.createElement("a"); a.className = "btn sec"; a.textContent = label; a.href = "/api/jobs/" + jobId + "/files/" + f; a.download = ""; L.appendChild(a); }
+    const z = document.createElement("a"); z.className = "btn"; z.textContent = "Download bundle (zip)"; z.href = "/api/jobs/" + jobId + "/bundle.zip"; L.prepend(z);
+    if (viewer) { const a = document.createElement("a"); a.className = "btn"; a.textContent = "Open replay viewer"; a.href = "/?run=/runs/" + jobId; L.prepend(a); }
+  }
+  $("cancel").classList.toggle("hide", !(j.state === "queued" || j.state === "running"));
+  if (j.state === "queued" || j.state === "running") timer = setTimeout(poll, 3000);
+}
+</script>
+</body>
+</html>
