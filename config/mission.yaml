@@ -33,6 +33,7 @@ battery_dock_soc: 0.15
 export:
   max_predicted_sigma_m: 0.0025
   voxel_m: 0.0015                # keep-best per cell (no centroids)
+  capture_voxel_m: 0.0020        # within one capture, keep the best point per cell of this size before storing
   min_spacing_m: 0.0022          # uniform thinning: every dropped point has a kept point within this distance
   preview_points: 2000000
 localization:

@@ -346,7 +346,8 @@ class Mission:
         idx = np.nonzero(keep)[0]
         if len(idx):
             idx = idx[~near_hangar(self.map, world[idx], sigma[idx], self.export_cfg)]
-            idx = idx[best_per_voxel(world[idx], sigma[idx], float(self.export_cfg["voxel_m"]))]
+            cv = float(self.export_cfg.get("capture_voxel_m", self.export_cfg["voxel_m"]))
+            idx = idx[best_per_voxel(world[idx], sigma[idx], cv)]
             keep = np.zeros(n, bool)
             keep[idx] = True
         self.points_received += n
@@ -934,6 +935,11 @@ class Mission:
         sim_mission_time = max([self.mission_time, *self.clock.values()])
         t_exp = time.time()
         stats = export(self.store, self.out, self.cfg, hangar=self.map, roi=self.roi_result)
+        self.store.cleanup_spool()  # working copies only: the signed packets stay in the simulator's log
+        try:
+            (self.out / "_spool").rmdir()
+        except OSError:
+            pass
         est = self.surfels.estimated_coverage()
         report = {
             "mission_time_s": sim_mission_time,
