@@ -1,0 +1,65 @@
+{
+ "run_id": "sample-synthetic",
+ "object": "synthetic_box.stl",
+ "object_sha256": null,
+ "seed": 0,
+ "mission_time_s": 322.67,
+ "wall_clock_s": 1284.6,
+ "wall_clock_breakdown_s": {
+  "sim_and_controller": 1190.2,
+  "eval": 61.3,
+  "audit": 33.1
+ },
+ "collisions": {
+  "count": 1,
+  "items": [
+   {
+    "t": 171.51,
+    "a": "rover R1 (front-left wheel)",
+    "b": "object",
+    "message": "bump",
+    "xyz": [
+     0.5862068965517224,
+     6.62,
+     0.3
+    ],
+    "unit": "R1"
+   }
+  ]
+ },
+ "coverage_estimated": {
+  "label": "estimated by controller",
+  "values": {
+   "mission_time_s": 322.67,
+   "estimated_coverage": {
+    "estimated_fraction": 0.846,
+    "label": "estimated by the controller from its own measurements (not ground truth)"
+   }
+  }
+ },
+ "true_metrics": {
+  "label": "evaluated after run",
+  "coverage": {
+   "1mm": 0.41,
+   "2mm": 0.66,
+   "3mm": 0.781,
+   "5mm": 0.9,
+   "10mm": 0.955,
+   "100mm": 0.982
+  },
+  "accuracy": {
+   "rms_3_100mm_mm": 6.42,
+   "rms_0_100mm_mm": 3.11,
+   "median_mm": 1.2,
+   "p95_mm": 8.4,
+   "p99_mm": 19.8
+  }
+ },
+ "audit_pass": true,
+ "audit_failures": null,
+ "sensors_used": [
+  "S1 (Leica RTC proxy)"
+ ],
+ "synthetic": true,
+ "null_reasons": {}
+}
