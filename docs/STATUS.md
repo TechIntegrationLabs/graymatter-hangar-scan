@@ -2,6 +2,55 @@
 
 Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
+## Sun 2026-12-13 04:00 (planner fixes from the first benchmark suite; 787 run exporting)
+
+All numbers below come from stored run artifacts under the runs directory (run name in brackets).
+Seed 1, 6 rovers + crane, 7 of 20 sensors. Coverage is the true value from `eval/`, RMS is over 0 to 100 mm.
+
+### What the first suite showed (`s1_*`, mostly on the code before tonight's fixes)
+
+| Object | Stations | Mission min | Wall min | Cov 3 mm % | Of observable % | RMS mm | Collisions | Audit |
+|---|---|---|---|---|---|---|---|---|
+| channel | 24 | 8.4 | 5.5 | 69.1 | 83.2 | 0.58 | 0 | pass |
+| duct | 33 | 15.7 | 10.6 | 80.6 | 81.7 | 0.51 | 0 | pass |
+| large_frame | 37 | 18.1 | 26.4 | 92.6 | 98.8 | 0.63 | 0 | pass |
+| machine_under_hook | 26 | 11.8 | 8.1 | 80.8 | 94.1 | 0.55 | 0 | pass |
+| small_part_centre | 10 | 3.9 | 3.1 | 40.5 | 50.1 | 0.53 | 0 | pass |
+| small_part_near_wall | 11 | 4.5 | 3.0 | 36.9 | 45.8 | 0.33 | 0 | pass |
+| thin_plate | 21 | 5.4 | 4.8 | 64.9 | 66.2 | 0.58 | 0 | pass |
+| vehicle | 34 | 20.5 | 10.5 | 78.0 | 78.2 | 0.68 | 0 | pass |
+
+Accuracy and compliance held everywhere (every audit passes, no collisions, no point beyond 100 mm).
+Coverage did not, and each gap had a cause that could be found in the plan log:
+
+| Cause | Fix | Evidence (before to after, same object and seed) |
+|---|---|---|
+| A unit with no worthwhile view retired for good, even while teammates were still revealing surface. Every surfel in a teammate's whole queue was treated as taken. | Units wait and plan again; only a teammate's next view is discounted; give-up counters are per carrier kind. | channel: 69.1 to 78.7 % (83.2 to 94.8 % of observable) [`s1_channel`, `ch4`] |
+| A scanner at 1.60 m cannot see a downward face below its own height, and a rover that tall cannot go under a low belly. | Every other rover carries its scanner on a 0.65 m riser. Planner keeps a second obstacle layer for the low rovers and masks the part of the dome the deck hides. | duct: 80.6 to 88.4 %, undersides at 1 to 3 m 38 to 99 % [`s1_duct`, `duct2`] |
+| Three drives in a row with no path were scored as three stations with no gain, which retired the rover. | A failed drive is not a measurement; standing places are limited to the region the rover can reach. | in `duct2` five of six rovers quit this way after 2 or 3 stations; rerun in suite `s2` |
+| The planning model holds only measured surface, so a side nobody had looked at asked for nothing. Small parts were scanned from one side. | Exploration ring: rovers stand beside every side of the footprint (2.5 m out) and take a coarse look-around scan before refinement. | small part: 40.5 to 75.0 % (50.1 to 92.8 % of observable), same 3.9 min [`s1_small_part_centre`, `sp2`] |
+
+Suite `s2` (all fixes) is running. The table above will be replaced by it.
+
+### 787 status
+
+`b787_f` (code before these fixes) finished its mission at the 50 min budget with 51 stations and 80.7 % estimated
+coverage, and is exporting. It is the first full-size test of export, evaluation and audit. All six rovers retired at
+18 min in that run for the reasons above, so its coverage and time will not be the final numbers. The run directory is
+47 GB, which matters for hosting (see `docs/HOSTING.md`).
+
+### Also done since 00:50
+
+- Upload page is the front door (`/`), with a Full scan or Fast preview choice; the viewer opens for a run or the sample.
+- The public job listing is gone (a job id is the only key to a job); it needs an operator token.
+- Viewer draws each rover's mast at its own height.
+
+### Next
+
+1. Read `b787_f` true metrics, export time and peak memory; rerun the 787 on current code.
+2. Read suite `s2`; fix what it shows (thin plate and vehicle are the weakest left).
+3. Fleet size against cost on the 787 (3, 4 and 6 rovers), then tag `v-baseline`.
+
 ## Sun 2026-12-13 00:50 (CP1 nearly closed: full pipeline runs, 787 fleet run in flight)
 
 Measured, from stored run artifacts (runs live in `L:/Projects/graymatter-runs/<id>`):
