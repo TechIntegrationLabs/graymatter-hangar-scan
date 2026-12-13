@@ -22,7 +22,7 @@
 .co.left .tx { right: 100px; }
 .co.right .ln { left: 0; }
 .co.right .tx { left: 100px; }
-.plan { position: absolute; left: clamp(18px, 3.2vw, 56px); bottom: 22px; width: min(32%, 330px); margin: 0; z-index: 2; background: #ffffffb0; border: 1px solid #4a565e; outline: 3px double #46535a; outline-offset: 3px; padding: 8px; }
+.plan { position: absolute; left: clamp(18px, 3.2vw, 56px); bottom: 22px; width: min(24%, 250px); margin: 0; z-index: 2; background: #ffffffb0; border: 1px solid #4a565e; outline: 3px double #46535a; outline-offset: 3px; padding: 8px; }
 .plan svg { display: block; width: 100%; height: auto; }
 .plan figcaption { font-size: 12px; color: #26353b; margin-top: 4px; }
 .pl-hangar { fill: #f4f6f7; stroke: #46535a; stroke-width: 0.5; }

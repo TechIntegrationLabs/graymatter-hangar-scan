@@ -69,7 +69,19 @@ export default function App() {
   useEffect(() => {
     if (useStore.getState().run) return;
     const q = new URLSearchParams(window.location.search).get("run");
-    void loadFromUrl(q || "./sample/", q ? q : "sample run (synthetic)");
+    if (q) {
+      void loadFromUrl(q, q);
+      return;
+    }
+    // no ?run=: open the first featured run bundled with the site, else the synthetic sample
+    void fetch("./featured/index.json")
+      .then(async (r) => (r.ok && /json/.test(r.headers.get("content-type") ?? "") ? r.json() : null))
+      .catch(() => null)
+      .then((idx) => {
+        const first = Array.isArray(idx?.runs) ? idx.runs.find((x: { run?: unknown }) => typeof x?.run === "string") : null;
+        if (first) void loadFromUrl(first.run, String(first.name ?? first.run));
+        else void loadFromUrl("./sample/", "sample run (synthetic)");
+      });
   }, []);
 
   useEffect(() => {

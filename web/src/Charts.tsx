@@ -5,6 +5,10 @@ import type { RegionRow } from "./store";
 type Any = any;
 
 /** True coverage against mission time from eval/coverage_curve.json (3 mm and 100 mm). */
+/** True when coverage_curve.json carries at least two usable rows. */
+export const hasCurve = (curve: Any | null): boolean =>
+  Array.isArray(curve?.rows) && curve.rows.filter((r: Any) => isNum(r?.t_s) && isNum(r?.coverage_3mm)).length >= 2;
+
 export function CoverageChart({ curve, height = 210 }: { curve: Any | null; height?: number }) {
   const rows: Any[] = Array.isArray(curve?.rows) ? curve.rows.filter((r: Any) => isNum(r?.t_s) && isNum(r?.coverage_3mm)) : [];
   if (rows.length < 2) return <p className="na">Not available for this run (no eval/coverage_curve.json).</p>;

@@ -1,30 +1,14 @@
 import { OrbitControls } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
+import { cloudMaterial, updateCloudMaterial } from "./cloudMaterial";
+import { cloudBounds, fitCamera, pointSpacing, type FitBox } from "./frame";
 import type { Cloud } from "./ply";
 
 export type CloudCam = "iso" | "top" | "side" | "under";
 
-interface Box {
-  c: THREE.Vector3;
-  size: THREE.Vector3;
-  r: number;
-}
-
-function bounds(cloud: Cloud): Box {
-  const lo = new THREE.Vector3(Infinity, Infinity, Infinity);
-  const hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
-  const step = Math.max(1, Math.floor(cloud.n / 50000));
-  const v = new THREE.Vector3();
-  for (let i = 0; i < cloud.n; i += step) {
-    v.set(cloud.pos[i * 3], cloud.pos[i * 3 + 1], cloud.pos[i * 3 + 2]);
-    lo.min(v);
-    hi.max(v);
-  }
-  const size = hi.clone().sub(lo);
-  return { c: lo.clone().add(hi).multiplyScalar(0.5), size, r: Math.max(size.length() / 2, 0.05) };
-}
+type Box = FitBox;
 
 const STOPS = ["#1f6f74", "#3fb8a6", "#7ef5c9", "#e6fff6"].map((c) => new THREE.Color(c));
 
@@ -48,13 +32,15 @@ function Points({ cloud, box }: { cloud: Cloud; box: Box }) {
     return g;
   }, [cloud, box]);
   useEffect(() => () => geo.dispose(), [geo]);
-  // point size in world units: about the mean spacing of the preview so the surface reads as solid
-  const size = Math.max(box.r / 260, 0.0025);
-  return (
-    <points geometry={geo}>
-      <pointsMaterial size={size} sizeAttenuation vertexColors />
-    </points>
-  );
+  // world size of a point: about the mean spacing; the shader thins and shades it so structure shows
+  const world = Math.max(pointSpacing(cloud, box) * 1.05, 0.0015);
+  const mat = useMemo(() => cloudMaterial(), []);
+  useEffect(() => () => mat.dispose(), [mat]);
+  const gl = useThree((s) => s.gl);
+  useFrame(({ camera, size: vp }) => {
+    updateCloudMaterial(mat, camera as THREE.PerspectiveCamera, vp.height * gl.getPixelRatio(), world, box.c, box.r);
+  });
+  return <points geometry={geo} material={mat} />;
 }
 
 function Rig({ box, view }: { box: Box; view: CloudCam }) {
@@ -62,22 +48,24 @@ function Rig({ box, view }: { box: Box; view: CloudCam }) {
   const ctl = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const size = useThree((s) => s.size);
   useEffect(() => {
-    const d = (box.r / Math.tan((camera.fov * Math.PI) / 360)) * (size.width < size.height ? 1.7 : 1.15);
-    const c = box.c;
     const dir =
-      view === "top" ? new THREE.Vector3(0, -0.001, 1) : view === "side" ? new THREE.Vector3(0, -1, 0.08) : view === "under" ? new THREE.Vector3(0.25, -0.35, -1) : new THREE.Vector3(-0.7, -0.85, 0.55);
-    camera.position.copy(c).add(dir.normalize().multiplyScalar(d));
-    camera.near = d / 200;
-    camera.far = d * 10;
+      view === "top" ? new THREE.Vector3(0, -0.03, 1) : view === "side" ? new THREE.Vector3(0, -1, 0.06) : view === "under" ? new THREE.Vector3(0.2, -0.3, -1) : new THREE.Vector3(-0.75, -0.9, 0.55);
+    const f = fitCamera(camera, box, dir, size.width / Math.max(size.height, 1), 0.8);
+    camera.position.copy(f.pos);
+    camera.near = f.dist / 200;
+    camera.far = f.dist * 20;
     camera.updateProjectionMatrix();
-    ctl.current?.target.copy(c);
-    ctl.current?.update();
+    if (ctl.current) {
+      ctl.current.target.copy(f.target);
+      ctl.current.update();
+    }
+    camera.lookAt(f.target);
   }, [box, view, camera, size.width, size.height]);
   return <OrbitControls ref={ctl} makeDefault enableDamping dampingFactor={0.12} />;
 }
 
 export default function CloudView({ cloud, view }: { cloud: Cloud; view: CloudCam }) {
-  const box = useMemo(() => bounds(cloud), [cloud]);
+  const box = useMemo(() => cloudBounds(cloud), [cloud]);
   return (
     <Canvas camera={{ fov: 35, up: [0, 0, 1], position: [-5, -5, 3] }} dpr={[1, 2]} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
       <Points cloud={cloud} box={box} />

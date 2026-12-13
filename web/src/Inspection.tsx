@@ -25,18 +25,21 @@ function useSpecs(): Any | null {
   return s;
 }
 
-const TYPES: { k: UnitType; label: string }[] = [
+type View = UnitType | "scanner";
+const TYPES: { k: View; label: string }[] = [
   { k: "crane", label: "Crane scanner cluster" },
   { k: "high", label: "High rover" },
   { k: "low", label: "Low rover" },
+  { k: "scanner", label: "Scanner head" },
 ];
+const inView = (u: Run["units"][number], v: View) => v === "scanner" || unitType(u) === v;
 
 const CRITERION_MM = 3;
 const mrad = (rad: number) => `${(rad * 1000).toFixed(2)} mrad`;
 
-function Plan({ run, type }: { run: Run; type: UnitType }) {
+function Plan({ run, type }: { run: Run; type: View }) {
   const cloud = useStore((s) => s.cloud);
-  const ids = new Set(run.units.filter((u) => unitType(u) === type).map((u) => u.id));
+  const ids = new Set(run.units.filter((u) => inView(u, type)).map((u) => u.id));
   const mine = run.stations.filter((s) => ids.has(s.unit));
   const others = run.stations.filter((s) => !ids.has(s.unit));
   const box = useMemo(() => {
@@ -65,7 +68,7 @@ function Plan({ run, type }: { run: Run; type: UnitType }) {
         </g>
       </svg>
       <figcaption>
-        <b>{mine.length}</b> {mine.length === 1 ? "station" : "stations"} of this unit type in this run
+        <b>{mine.length}</b> {mine.length === 1 ? "station" : "stations"} {type === "scanner" ? "of all units" : "of this unit type"} in this run
         {box && <span>, object outline from the measured cloud</span>}
       </figcaption>
     </figure>
@@ -75,11 +78,11 @@ function Plan({ run, type }: { run: Run; type: UnitType }) {
 export default function Inspection({ run }: { run: Run }) {
   const specs = useSpecs();
   const present = useMemo(() => new Set(run.units.map((u) => unitType(u))), [run]);
-  const [type, setType] = useState<UnitType>(() => (present.has("crane") ? "crane" : present.has("high") ? "high" : "low"));
+  const [type, setType] = useState<View>(() => (present.has("crane") ? "crane" : present.has("high") ? "high" : "low"));
   const [range, setRange] = useState(10);
-  const units = run.units.filter((u) => unitType(u) === type);
+  const units = run.units.filter((u) => inView(u, type));
   const heads = type === "crane" ? Math.max(units[0]?.sensors.length ?? 3, 1) : 1;
-  const mastZ = type === "crane" ? 0 : units[0]?.mastZ ?? (specs?.rover?.mounts?.find((m: Any) => m.name === type)?.height_m ?? (type === "high" ? 1.6 : 0.65));
+  const mastZ = type === "crane" || type === "scanner" ? 0 : units[0]?.mastZ ?? (specs?.rover?.mounts?.find((m: Any) => m.name === type)?.height_m ?? (type === "high" ? 1.6 : 0.65));
   const scanner = type === "crane" ? specs?.scanners?.RTC700 : specs?.scanners?.RTC500;
   const rover = specs?.rover;
   const crane = specs?.crane;
@@ -98,12 +101,23 @@ export default function Inspection({ run }: { run: Run }) {
   const reach = mainStep ? CRITERION_MM / 1000 / mainStep : null;
 
   const heights = run.stations.filter((s) => units.some((u) => u.id === s.unit)).map((s) => s.height);
-  const hTxt = heights.length ? (type === "crane" ? `${Math.min(...heights).toFixed(1)} to ${Math.max(...heights).toFixed(1)} m` : `${mastZ.toFixed(2)} m`) : type === "crane" ? "n/a" : `${mastZ.toFixed(2)} m`;
+  const hTxt = heights.length ? (type === "crane" || type === "scanner" ? `${Math.min(...heights).toFixed(1)} to ${Math.max(...heights).toFixed(1)} m` : `${mastZ.toFixed(2)} m`) : type === "crane" ? "n/a" : `${mastZ.toFixed(2)} m`;
 
   const title = TYPES.find((t) => t.k === type)!.label;
-  const product = type === "crane" ? `${heads} x ${scanner?.product?.split(" (")[0] ?? "Leica RTC700"}` : `${rover?.product?.split(" (")[0] ?? "AgileX Ranger Mini 3.0"} with ${scanner?.product?.replace(" terrestrial laser scanner", "") ?? "Leica RTC500"}`;
+  const product = type === "scanner" ? "Leica RTC500 on the rovers, RTC700 on the crane" : type === "crane" ? `${heads} x ${scanner?.product?.split(" (")[0] ?? "Leica RTC700"}` : `${rover?.product?.split(" (")[0] ?? "AgileX Ranger Mini 3.0"} with ${scanner?.product?.replace(" terrestrial laser scanner", "") ?? "Leica RTC500"}`;
   const rows: [string, string][] = [];
-  if (type === "crane") {
+  if (type === "scanner") {
+    const a = specs?.scanners?.RTC500, b = specs?.scanners?.RTC700;
+    const both = (f: (x: Any) => string) => (a || b ? `${a ? f(a) : "n/a"} / ${b ? f(b) : "n/a"}` : "n/a");
+    rows.push(["Model (RTC500 / RTC700)", "datasheet envelope 120 x 240 x 230 mm"]);
+    rows.push(["Optical centre above mount", "145 mm"]);
+    rows.push(["Range", both((x) => `${x.range_min_m} to ${x.range_max_m} m`)]);
+    rows.push(["Field of view", both((x) => `${x.fov_h_deg} x ${x.fov_v_deg} deg`)]);
+    rows.push(["Finest angular step", both((x) => (isNum(x.finest_step_rad) ? mrad(x.finest_step_rad) : "n/a"))]);
+    rows.push(["Measurement rate", both((x) => (isNum(x.points_per_s) ? `${(x.points_per_s / 1e6).toFixed(1)} M pts/s` : "n/a"))]);
+    rows.push(["Range noise", both((x) => x.range_noise ?? "n/a")]);
+    rows.push(["Scan heights in this run", hTxt]);
+  } else if (type === "crane") {
     rows.push(["Scan height in this run", hTxt]);
     rows.push(["Scanners on the hook", units[0] ? `${units[0].sensors.length} (${units[0].sensors.join(", ")})` : "n/a"]);
     rows.push(["Range", scanner ? `${scanner.range_min_m} to ${scanner.range_max_m} m` : "n/a"]);
@@ -138,11 +152,11 @@ export default function Inspection({ run }: { run: Run }) {
             {TYPES.map((t) => (
               <button key={t.k} role="tab" aria-selected={type === t.k} className={type === t.k ? "on" : ""} onClick={() => setType(t.k)}>
                 {t.label}
-                {!present.has(t.k) && <small> not in this run</small>}
+                {t.k !== "scanner" && !present.has(t.k) && <small> not in this run</small>}
               </button>
             ))}
           </div>
-          <span className="chip">{type === "crane" ? "Scanner model from datasheet dimensions" : "Rover from the manufacturer URDF, scanner from datasheet dimensions"}</span>
+          <span className="chip">{type === "crane" || type === "scanner" ? "Scanner model from datasheet dimensions" : "Rover from the manufacturer URDF, scanner from datasheet dimensions"}</span>
         </div>
         <Plan run={run} type={type} />
       </section>

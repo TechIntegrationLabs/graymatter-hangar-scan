@@ -1,12 +1,12 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
-import { CoverageChart } from "./Charts";
+import { CoverageChart, hasCurve } from "./Charts";
 import { AuditDetails, EventList } from "./Dialogs";
 import {
   auditPassed, captureCount, collisionCount, coverage3, estValues, fmtDur, fmtInt, fmtMm, fmtPct, isNum, objectName,
   outputPoints, plyDownload, sensorsUsed, stationCount, trueMetrics,
 } from "./derive";
 import { SampleNote } from "./Evidence";
-import { BOM_URL, useServed } from "./hooks";
+import { BOM_URL, hasBackend, useServed } from "./hooks";
 import { Icon, type IconName } from "./Icons";
 import type { Run } from "./model";
 import { useStore } from "./store";
@@ -52,7 +52,7 @@ function useHistory(): { items: HistItem[]; sources: string[] } {
       fetch(u)
         .then(async (r) => (r.ok && /json/.test(r.headers.get("content-type") ?? "") ? r.json() : null))
         .catch(() => null);
-    Promise.all([get("./featured/index.json"), get("/api/jobs")]).then(([feat, jobs]) => {
+    Promise.all([get("./featured/index.json"), hasBackend().then((b) => (b ? get("/api/jobs") : null))]).then(([feat, jobs]) => {
       if (!live) return;
       const out: HistItem[] = [];
       const src: string[] = [];
@@ -139,7 +139,7 @@ export default function Review({ run }: { run: Run }) {
   const [view, setView] = useState<CenterView>("replay");
   const [q, setQ] = useState("");
   const { items, sources } = useHistory();
-  const bom = useServed(BOM_URL, /pdf/);
+  const bom = useServed(BOM_URL, /pdf/, true);
   const { m, source: mSrc } = trueMetrics(report, extras);
   const acc = m?.accuracy;
   const cov = m?.coverage ?? null;
@@ -227,7 +227,7 @@ export default function Review({ run }: { run: Run }) {
 
         <section className="rv-panel rv-center" aria-label="Replay and analysis">
           <div className="rv-tools" role="group" aria-label="Centre view">
-            {([["replay", "3D replay", "play"], ["coverage", "Coverage", "chart"], ["events", "Events", "list"]] as [CenterView, string, IconName][]).map(([k, l, ic]) => (
+            {([["replay", "3D replay", "play"], ["coverage", "Coverage", "chart"], ["events", "Events", "list"]] as [CenterView, string, IconName][]).filter(([k]) => k !== "coverage" || !extras.loaded || hasCurve(extras.curve)).map(([k, l, ic]) => (
               <button key={k} className={`rv-btn ${view === k ? "on" : ""}`} onClick={() => setView(k)} aria-pressed={view === k}>
                 <Icon name={ic} size={15} />{l}
               </button>
