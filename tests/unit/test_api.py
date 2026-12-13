@@ -36,7 +36,7 @@ def make_cfg(tmp_path: Path, **kw) -> Config:
     return Config(**base)
 
 
-def sleeper(self, job_id, seed):  # replaces Worker.command: a long-running stand-in for the runner
+def sleeper(self, job_id, seed, quality="full"):  # replaces Worker.command: a long-running stand-in for the runner
     return [sys.executable, "-c", "import time; time.sleep(120)"]
 
 
@@ -242,3 +242,54 @@ def test_requeued_job_runs_after_restart(tmp_path):
     store.claim_next()  # simulates a crash while running
     with TestClient(create_app(cfg)) as c:
         assert wait_state(c, jid, {"done", "failed"})["state"] == "done"
+
+
+# ------------------------------------------------------------------ scan quality option
+def test_quality_default_full_and_fast_passthrough(tmp_path):
+    cfg = make_cfg(tmp_path)
+    with TestClient(create_app(cfg)) as c:
+        store = c.app.state.shared["store"]
+        worker = c.app.state.shared["worker"]
+        worker.stop.set()  # keep jobs queued; we only inspect what would be launched
+        r = upload(c, stl_bytes(box()))
+        assert r.status_code == 200, r.text
+        j = c.get(f"/api/jobs/{r.json()['job_id']}").json()
+        assert j["quality"] == "full"
+        cmd = worker.command(r.json()["job_id"], 0, store.get(r.json()["job_id"])["quality"])
+        assert cmd[cmd.index("--quality") + 1] == "full"
+        r = upload(c, stl_bytes(box()), quality="fast")
+        assert r.status_code == 200, r.text
+        jid = r.json()["job_id"]
+        assert c.get(f"/api/jobs/{jid}").json()["quality"] == "fast"
+        cmd = worker.command(jid, 0, store.get(jid)["quality"])
+        assert cmd[cmd.index("--quality") + 1] == "fast"
+
+
+def test_quality_invalid_rejected(tmp_path):
+    with TestClient(create_app(make_cfg(tmp_path))) as c:
+        r = upload(c, stl_bytes(box()), quality="ultra")
+        assert r.status_code == 422 and "quality" in r.json()["detail"]
+        assert c.get("/api/jobs").json()["jobs"] == []
+
+
+def test_old_database_without_quality_column_opens(tmp_path):
+    import sqlite3
+
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    db = sqlite3.connect(runs / "jobs.sqlite")
+    db.executescript(
+        """CREATE TABLE jobs (
+  id TEXT PRIMARY KEY, state TEXT NOT NULL, created REAL NOT NULL, started REAL, finished REAL,
+  seed INTEGER NOT NULL DEFAULT 0, email TEXT, progress TEXT, error TEXT, validation TEXT,
+  exit_code INTEGER, attempts INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO jobs(id,state,created,seed) VALUES('0123456789abcdef','done',1.0,3);"""
+    )
+    db.commit()
+    db.close()
+    store = JobStore(runs)
+    assert store.get("0123456789abcdef")["quality"] == "full"
+    JobStore(runs)  # opening twice must not fail on the already-added column
+    store.create("fedcba9876543210", 1, None, {}, "fast")
+    assert store.get("fedcba9876543210")["quality"] == "fast"
