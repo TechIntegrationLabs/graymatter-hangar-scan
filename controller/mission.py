@@ -29,7 +29,10 @@ import yaml
 from common import se3
 from common.hangar_map import FLOOR_X, FLOOR_Y, HangarMap
 from contracts import messages as m
-from controller.localization.resection import resect
+from controller.discovery.foreground import extract_foreground
+from controller.discovery.roi import RoiAccumulator
+from controller.fusion.store import RawPointStore
+from controller.localization.station import StationPose, localize_station
 from controller.planning import nbv
 from controller.planning.path import Grid2D, path_length
 from controller.planning.surfels import SurfelModel
@@ -75,6 +78,7 @@ class StationRecord:
     rms_m: float
     captures: list = field(default_factory=list)
     purpose: str = "nbv"
+    pose: StationPose | None = None
 
 
 class Mission:
@@ -96,8 +100,10 @@ class Mission:
         self.surfels = SurfelModel(voxel=0.15, s_target=self.s_target)
         self.grid = Grid2D(res=0.1)
         self.grid.mark_static_from_hangar(self.map)
-        self.fg_world: list[np.ndarray] = []  # foreground world points (decimated) per station
-        self.fg_station: list[int] = []
+        self.roi_acc = RoiAccumulator.from_config(self.cfg)
+        self.roi_result = None
+        self.roi = {"lo": [0, 0, 0], "hi": [0, 0, 0], "n_clusters": 0, "persistent": False}
+        self.target_xyz = np.array([v[0] for v in self.survey.values()])
         self._store = None
         self.packet_poses: dict[int, list] = {}
 
@@ -128,8 +134,6 @@ class Mission:
     @property
     def store(self):
         if self._store is None:
-            from controller.fusion.store import RawPointStore
-
             self._store = RawPointStore(self.out)
         return self._store
 
@@ -153,22 +157,21 @@ class Mission:
     def localize(self, unit: str) -> tuple[bool, StationRecord | None]:
         sensor = self.sensor_of[unit]
         ts = self.call(m.ScanTargets(sensor_id=sensor))
-        ids = [o.target_id for o in ts.observations]
-        cen = np.array([o.centre for o in ts.observations], float).reshape(-1, 3)
-        cov = np.array([o.cov for o in ts.observations], float).reshape(-1, 3, 3)
-        res = resect(ids, cen, cov, self.survey)
+        res = localize_station(ts, self.survey)
         if not res.ok:
-            self.log(f"[resect] {unit} failed: {res.message} ({len(ids)} targets)")
-            self.emit("resection_failed", unit=unit, targets=len(ids), message=res.message)
+            n = len(ts.observations)
+            self.log(f"[resect] {unit} failed: {res.message} ({n} targets)")
+            self.emit("resection_failed", unit=unit, targets=n, message=res.message)
             return False, None
-        rec = StationRecord(unit=unit, sensor=sensor, t=self.mission_time, T_world_sensor=res.T.tolist(),
-                            sigma_pos_m=res.sigma_pos_m, sigma_rot_rad=res.sigma_rot_rad,
-                            targets_used=len(res.used), rms_m=res.rms_m)
+        res.sensor_id = sensor
+        rec = StationRecord(unit=unit, sensor=sensor, t=self.mission_time, T_world_sensor=res.T_world_sensor.tolist(),
+                            sigma_pos_m=res.sigma_pos, sigma_rot_rad=res.sigma_rot,
+                            targets_used=len(res.used), rms_m=res.rms, pose=res)
         self.stations.append(rec)
-        T_wc = res.T @ se3.inv(self.mount[sensor])
+        T_wc = res.T_world_sensor @ se3.inv(self.mount[sensor])
         self.est[unit] = planar_of(T_wc)
-        self.emit("station", unit=unit, sensor=sensor, T=res.T.tolist(), sigma_pos_m=res.sigma_pos_m,
-                  sigma_rot_rad=res.sigma_rot_rad, targets=len(res.used), rms_m=res.rms_m)
+        self.emit("station", unit=unit, sensor=sensor, T=rec.T_world_sensor, sigma_pos_m=rec.sigma_pos_m,
+                  sigma_rot_rad=rec.sigma_rot_rad, targets=rec.targets_used, rms_m=rec.rms_m)
         return True, rec
 
     def capture(self, rec: StationRecord, window, purpose: str):
@@ -186,7 +189,7 @@ class Mission:
                   purpose=purpose)
         if n == 0:
             return pb, np.zeros((0, 3)), np.zeros(0)
-        self.store.add(pb, T, rec.sigma_pos_m, rec.sigma_rot_rad, self.sensor_index[rec.sensor])
+        self.store.add(pb, rec.pose, self.sensor_index[rec.sensor])
         self.packet_poses[pb.packet_id] = T.tolist()
         xyz = pb.xyz.astype(np.float64)
         world = se3.apply(T, xyz)
@@ -198,8 +201,6 @@ class Mission:
 
     # ------------------------------------------------------------------ discovery
     def discovery_scan(self, rec: StationRecord, step: float):
-        from controller.discovery.foreground import foreground_points
-
         win = (-np.pi, np.pi, np.radians(-60.0), np.radians(90.0), step)
         out = self.capture(rec, win, "discovery")
         if out is None:
@@ -207,23 +208,21 @@ class Mission:
         pb, world, sigma = out
         floor = np.abs(world[:, 2]) < 0.03
         self.grid.mark_observed(world[floor, :2])
-        fg = foreground_points(pb, np.asarray(rec.T_world_sensor), self.map, self.survey,
-                               margin=float(self.cfg["discovery"].get("foreground_margin_m", 0.08)))
-        pts = fg["world"]
+        fg = extract_foreground(pb, rec.pose, self.map, target_xyz=self.target_xyz,
+                                margin_m=float(self.cfg["discovery"].get("foreground_margin_m", 0.08)))
+        mask = fg.fg_mask | fg.floor_mask
+        pts = fg.world[mask].astype(np.float64)
+        self.roi_acc.add(len(self.stations) - 1, pts)
         self.log(f"[discovery] station {len(self.stations)}: {len(world)} returns, {len(pts)} foreground")
         if len(pts):
-            self.fg_world.append(pts)
-            self.fg_station.append(len(self.stations) - 1)
             self.grid.mark_points(pts, z_max=2.1)
-            self.surfels.add_points(pts, sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3], sigma=sigma[fg["mask"]])
+            self.surfels.add_points(pts, sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3], sigma=sigma[mask])
 
     def update_roi(self):
-        from controller.discovery.roi import build_roi
-
-        d = self.cfg["discovery"]
-        roi = build_roi(self.fg_world, self.fg_station, eps=float(d.get("cluster_eps_m", 0.35)),
-                        min_points=int(d.get("min_cluster_points", 30)),
-                        persistence=int(d.get("persistence_views", 2)), pad=float(d.get("roi_pad_m", 0.5)))
+        r = self.roi_acc.compute()
+        self.roi_result = r if r.ok else None
+        roi = {"lo": r.aabb_min.tolist(), "hi": r.aabb_max.tolist(), "n_clusters": int(r.n_clusters),
+               "persistent": bool(r.ok and self.roi_acc.n_stations >= 2), "message": r.message}
         self.roi = roi
         self.emit("roi", lo=list(map(float, roi["lo"])), hi=list(map(float, roi["hi"])),
                   clusters=int(roi.get("n_clusters", 0)))
@@ -438,7 +437,7 @@ class Mission:
 
         sim_mission_time = self.mission_time
         t_exp = time.time()
-        stats = export(self.store, self.out, self.cfg["export"], roi=getattr(self, "roi", None), hangar=self.map)
+        stats = export(self.store, self.out, self.cfg, hangar=self.map, roi=self.roi_result)
         est = self.surfels.estimated_coverage()
         report = {
             "mission_time_s": sim_mission_time,
