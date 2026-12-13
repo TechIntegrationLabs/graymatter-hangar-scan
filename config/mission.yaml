@@ -29,14 +29,14 @@ battery_dock_soc: 0.15
 export:
   max_predicted_sigma_m: 0.0025
   voxel_m: 0.0015                # keep-best per cell (no centroids)
-  min_spacing_m: 0.0010          # uniformity pass: drop near-duplicates
+  min_spacing_m: 0.0022          # uniform thinning: every dropped point has a kept point within this distance
   preview_points: 2000000
 localization:
   aimed_targets: true            # resect on a chosen subset of survey spheres (faster than a full dome search)
   aimed_sectors: 8               # azimuth sectors
-  aimed_per_bin: 2               # nearest targets taken per sector and mounting height (up to 64 in all)
+  aimed_per_bin: 3               # visible targets taken per sector and mounting height (0.2 s each)
   aimed_max_range_m: 60.0
   aimed_min_used: 12             # below this, or above the sigma below, repeat with the full search
-  aimed_max_sigma_pos_m: 0.0006
+  aimed_max_sigma_pos_m: 0.0009
   estimate_range_offset: true    # solve the per-setup range constant from the spheres and remove it from the points
   range_offset_prior_m: 0.0012   # 1-sigma prior: datasheet range accuracy (1.2 mm + 10 ppm)

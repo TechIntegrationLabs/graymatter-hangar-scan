@@ -52,6 +52,50 @@ class HangarMap:
         )
         return sc
 
+    NEAR_CELL_M = 0.2
+    NEAR_MAX_THRESH_M = 0.03
+
+    @cached_property
+    def _near_grid(self):
+        """Coarse grid of cells that can contain a point within NEAR_MAX_THRESH_M of the hangar."""
+        lo = np.asarray(self.mesh.bounds[0], float) - 0.5
+        hi = np.asarray(self.mesh.bounds[1], float) + 0.5
+        h = self.NEAR_CELL_M
+        n = np.ceil((hi - lo) / h).astype(int)
+        flag = np.zeros(tuple(n), bool)
+        xs, ys = (np.arange(n[0]) + 0.5) * h + lo[0], (np.arange(n[1]) + 0.5) * h + lo[1]
+        gx, gy = np.meshgrid(xs, ys, indexing="ij")
+        reach = h * np.sqrt(3) / 2 + self.NEAR_MAX_THRESH_M
+        for k in range(n[2]):  # one horizontal slab at a time keeps the query small
+            c = np.column_stack([gx.ravel(), gy.ravel(), np.full(gx.size, (k + 0.5) * h + lo[2])])
+            flag[:, :, k] = (self.distance(c) < reach).reshape(n[0], n[1])
+        return lo, n, flag
+
+    def near(self, pts: np.ndarray, thresh) -> np.ndarray:
+        """True where a point lies closer than `thresh` (scalar or per point) to the hangar surface.
+
+        Same answer as `distance(pts) < thresh`, but points in open space are settled by a coarse
+        grid, so only points close to the building pay for the exact query."""
+        pts = np.asarray(pts)
+        thresh = np.broadcast_to(np.asarray(thresh, float), (len(pts),))
+        if len(pts) == 0:
+            return np.zeros(0, bool)
+        if float(thresh.max()) > self.NEAR_MAX_THRESH_M:
+            return self.distance(pts) < thresh
+        lo, n, flag = self._near_grid
+        ijk = np.floor((pts - lo) / self.NEAR_CELL_M).astype(np.int64)
+        inside = np.all((ijk >= 0) & (ijk < n), axis=1)
+        maybe = ~inside
+        ii = ijk[inside]
+        maybe[inside] = flag[ii[:, 0], ii[:, 1], ii[:, 2]]
+        out = np.zeros(len(pts), bool)
+        sub = np.nonzero(maybe)[0]
+        step = 2_000_000
+        for s in range(0, len(sub), step):
+            j = sub[s:s + step]
+            out[j] = self.distance(pts[j]) < thresh[j]
+        return out
+
     def cast(self, origins: np.ndarray, dirs: np.ndarray) -> np.ndarray:
         """Expected range to the hangar along each ray (inf if none)."""
         import open3d as o3d

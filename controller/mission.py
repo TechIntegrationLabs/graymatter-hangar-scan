@@ -36,6 +36,8 @@ from common.hangar_map import FLOOR_X, FLOOR_Y, HangarMap
 from contracts import messages as m
 from controller.discovery.foreground import extract_foreground
 from controller.discovery.roi import RoiAccumulator
+from controller.fusion.export import DEFAULTS as EXPORT_DEFAULTS
+from controller.fusion.export import best_per_voxel, near_hangar
 from controller.fusion.store import RawPointStore
 from controller.localization.station import StationPose, localize_station
 from controller.planning import nbv
@@ -104,6 +106,13 @@ class Mission:
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=True)
         self.cfg = cfg or _load_yaml("mission.yaml")
+        over = os.environ.get("HANGAR_CFG_OVERRIDES")  # JSON, merged per section (used for A/B runs)
+        if over:
+            for section, values in json.loads(over).items():
+                if isinstance(values, dict):
+                    self.cfg.setdefault(section, {}).update(values)
+                else:
+                    self.cfg[section] = values
         self.log = log
         self.map = HangarMap()
         self.survey = load_survey()
@@ -130,7 +139,8 @@ class Mission:
         self.last_path: dict[str, tuple[float, np.ndarray]] = {}  # rover -> (arrival time, waypoints)
         self.tour = [(-30, -26), (0, -30), (30, -26), (34, 0), (30, 26), (0, 30), (-30, 26), (-34, 0)]
         self.discovery_stations = 0
-        self.sigma_keep = float(self.cfg.get("export", {}).get("max_predicted_sigma_m", 0.0025))
+        self.export_cfg = {**EXPORT_DEFAULTS, **self.cfg.get("export", {})}
+        self.sigma_keep = float(self.export_cfg["max_predicted_sigma_m"])
         self.roi_keep_margin = float(self.cfg.get("discovery", {}).get("roi_keep_margin_m", 1.0))
         self.points_received = 0
         self.points_stored = 0
@@ -246,10 +256,19 @@ class Mission:
         sector = np.floor((np.arctan2(d[:, 1], d[:, 0]) + np.pi) / (2 * np.pi) * int(loc.get("aimed_sectors", 8)))
         level = np.round(self.target_xyz[:, 2])
         per_bin = int(loc.get("aimed_per_bin", 2))
+        # Spheres hidden behind what has been measured so far are not worth aiming at. This matters
+        # for more than time: next to a large object the visible spheres are all on one side, and
+        # then the range constant and the position along that axis cannot be told apart. Spheres
+        # seen over or under the object on the far side are what separates them.
+        seen = np.ones(len(ids), bool)
+        if len(self.surfels.occupancy_points()):
+            seen = self._occlusion().visible(o, self.target_xyz, stop_short=0.35)
+            if seen.sum() < 2 * int(loc.get("aimed_min_used", 12)):
+                seen[:] = True
         taken: dict[tuple, int] = {}
         out = []
         for i in np.argsort(r):  # nearest first: a sphere's centre noise grows with range
-            if 1.0 < r[i] < float(loc.get("aimed_max_range_m", 60.0)):
+            if seen[i] and 1.0 < r[i] < float(loc.get("aimed_max_range_m", 60.0)):
                 key = (int(sector[i]), float(level[i]))
                 if taken.get(key, 0) < per_bin:
                     taken[key] = taken.get(key, 0) + 1
@@ -298,6 +317,14 @@ class Mission:
             lo = np.asarray(self.roi["lo"]) - self.roi_keep_margin
             hi = np.asarray(self.roi["hi"]) + self.roi_keep_margin
             keep &= np.all((world >= lo) & (world <= hi), axis=1)
+        # ... and nothing the export would drop for being indistinguishable from the building,
+        # and only the best measurement per export cell of this packet
+        idx = np.nonzero(keep)[0]
+        if len(idx):
+            idx = idx[~near_hangar(self.map, world[idx], sigma[idx], self.export_cfg)]
+            idx = idx[best_per_voxel(world[idx], sigma[idx], float(self.export_cfg["voxel_m"]))]
+            keep = np.zeros(n, bool)
+            keep[idx] = True
         self.points_received += n
         self.points_stored += int(keep.sum())
         self.store.add(pb, rec.pose, self.sensor_index[rec.sensor], keep=keep)

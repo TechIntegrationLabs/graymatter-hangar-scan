@@ -211,3 +211,31 @@ def test_incidence_tiling_matches_block():
     a = incidence_deg(w, o, tile_points=10**9)
     b = incidence_deg(w, o, tile_points=8000)
     assert np.mean(np.abs(a - b) < 2.0) > 0.98
+
+
+def test_hangar_near_matches_exact_distance():
+    from common.hangar_map import HangarMap
+
+    hm = HangarMap()
+    rng = np.random.default_rng(3)
+    n = 20000
+    floor = np.column_stack([rng.uniform(-39, 39, n), rng.uniform(-35, 35, n), rng.uniform(0, 0.02, n)])
+    free = np.column_stack([rng.uniform(-39, 39, n), rng.uniform(-35, 35, n), rng.uniform(0, 30, n)])
+    wall = np.column_stack([rng.uniform(39.9, 40.05, n), rng.uniform(-35, 35, n), rng.uniform(0, 20, n)])
+    pts = np.vstack([floor, free, wall])
+    thresh = rng.uniform(0.004, 0.012, len(pts))
+    assert np.array_equal(hm.near(pts, thresh), hm.distance(pts) < thresh)
+
+
+def test_best_per_voxel_keeps_lowest_sigma_in_each_cell():
+    from controller.fusion.export import best_per_voxel
+
+    rng = np.random.default_rng(4)
+    w = rng.uniform(0, 0.03, (5000, 3))
+    s = rng.uniform(0.0005, 0.002, 5000)
+    keep = best_per_voxel(w, s, 0.0015)
+    cells = {}
+    for i, c in enumerate(map(tuple, np.floor(w / 0.0015).astype(int))):
+        if c not in cells or s[i] < s[cells[c]]:
+            cells[c] = i
+    assert sorted(cells.values()) == keep.tolist()

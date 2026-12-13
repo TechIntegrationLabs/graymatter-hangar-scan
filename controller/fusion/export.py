@@ -27,7 +27,7 @@ from controller.fusion.store import RawPointStore
 DEFAULTS = {
     "max_predicted_sigma_m": 0.0025,
     "voxel_m": 0.0015,
-    "min_spacing_m": 0.0010,
+    "min_spacing_m": 0.0022,
     "preview_points": 2_000_000,
     "max_incidence_deg": 75.0,
     "normal_voxel_m": 0.005,
@@ -98,6 +98,30 @@ def incidence_deg(world: np.ndarray, origin: np.ndarray, voxel=0.005, knn=16, ti
 
 
 # ----------------------------------------------------------------------------- reduction
+def near_hangar(hangar, world: np.ndarray, sigma: np.ndarray, c: dict) -> np.ndarray:
+    """Points too close to the building to be told apart from it (never exported)."""
+    thresh = np.maximum(c["hangar_margin_m"], c["hangar_margin_sigmas"] * np.asarray(sigma, float))
+    if hasattr(hangar, "near"):
+        return hangar.near(world, thresh)
+    return hangar.distance(world) < thresh
+
+
+def best_per_voxel(world: np.ndarray, sigma: np.ndarray, voxel: float) -> np.ndarray:
+    """Indices of the lowest-sigma point in each voxel (ties: first). Used to thin one packet
+    before it is stored; the final export applies the same rule across packets."""
+    if len(world) == 0:
+        return np.zeros(0, np.int64)
+    k = np.floor(np.asarray(world, np.float64) / voxel).astype(np.int64)
+    k -= k.min(0)
+    span = k.max(0) + 1
+    key = (k[:, 0] * span[1] + k[:, 1]) * span[2] + k[:, 2]
+    order = np.lexsort((sigma, key))
+    ks = key[order]
+    first = np.ones(len(ks), bool)
+    first[1:] = ks[1:] != ks[:-1]
+    return np.sort(order[first])
+
+
 def keep_best(rec: np.ndarray, voxel: float, shard_voxels: int) -> np.ndarray:
     """One record per voxel: lowest predicted sigma (ties: lowest packet, index)."""
     vox = np.floor(rec["xyz"].astype(np.float64) / voxel).astype(np.int64)
@@ -110,10 +134,85 @@ def keep_best(rec: np.ndarray, voxel: float, shard_voxels: int) -> np.ndarray:
     return rec[order[first]]
 
 
-def greedy_spacing(pts: np.ndarray, r: float, fixed: np.ndarray | None = None) -> np.ndarray:
-    """pts must be sorted best-first. Returns bool keep mask: greedy maximal subset where no
-    two kept points are closer than r, preferring earlier (better) points. Points within r of a
-    `fixed` point are dropped."""
+def _greedy_hash_py(pts, fixed, r):
+    """Sequential greedy thinning with a hash grid of cell size r (compiled by numba when present).
+
+    Points are visited in the order given (best first). A point is kept unless a point already
+    kept, or a fixed point, lies closer than r. Exact, O(n)."""
+    nf, n = len(fixed), len(pts)
+    total = nf + n
+    keep = np.zeros(n, np.bool_)
+    if n == 0:
+        return keep
+    inv = 1.0 / r
+    r2 = r * r
+    mn0, mn1, mn2 = pts[0, 0], pts[0, 1], pts[0, 2]
+    for i in range(n):
+        mn0, mn1, mn2 = min(mn0, pts[i, 0]), min(mn1, pts[i, 1]), min(mn2, pts[i, 2])
+    for i in range(nf):
+        mn0, mn1, mn2 = min(mn0, fixed[i, 0]), min(mn1, fixed[i, 1]), min(mn2, fixed[i, 2])
+    size = 16
+    while size < 2 * total + 16:
+        size *= 2
+    mask = size - 1
+    tkey = np.full(size, -1, np.int64)
+    thead = np.full(size, -1, np.int64)
+    nxt = np.full(total, -1, np.int64)
+    for i in range(total):
+        if i < nf:
+            x, y, z = fixed[i, 0], fixed[i, 1], fixed[i, 2]
+        else:
+            x, y, z = pts[i - nf, 0], pts[i - nf, 1], pts[i - nf, 2]
+        cx, cy, cz = int((x - mn0) * inv) + 1, int((y - mn1) * inv) + 1, int((z - mn2) * inv) + 1
+        ok = True
+        if i >= nf:
+            for dx in range(-1, 2):
+                for dy in range(-1, 2):
+                    for dz in range(-1, 2):
+                        key = ((cx + dx) * 2097152 + (cy + dy)) * 2097152 + (cz + dz)
+                        h = (((cx + dx) * 73856093) ^ ((cy + dy) * 19349663) ^ ((cz + dz) * 83492791)) & mask
+                        while tkey[h] != -1 and tkey[h] != key:
+                            h = (h + 1) & mask
+                        if tkey[h] == key:
+                            q = thead[h]
+                            while q != -1:
+                                if q < nf:
+                                    ax, ay, az = fixed[q, 0], fixed[q, 1], fixed[q, 2]
+                                else:
+                                    ax, ay, az = pts[q - nf, 0], pts[q - nf, 1], pts[q - nf, 2]
+                                if (ax - x) ** 2 + (ay - y) ** 2 + (az - z) ** 2 < r2:
+                                    ok = False
+                                    break
+                                q = nxt[q]
+                        if not ok:
+                            break
+                    if not ok:
+                        break
+                if not ok:
+                    break
+        if ok:
+            if i >= nf:
+                keep[i - nf] = True
+            key = (cx * 2097152 + cy) * 2097152 + cz
+            h = ((cx * 73856093) ^ (cy * 19349663) ^ (cz * 83492791)) & mask
+            while tkey[h] != -1 and tkey[h] != key:
+                h = (h + 1) & mask
+            tkey[h] = key
+            nxt[i] = thead[h]
+            thead[h] = i
+    return keep
+
+
+try:  # compiled path: millions of points per second
+    import numba as _numba
+
+    _greedy_hash = _numba.njit(cache=False, nogil=True)(_greedy_hash_py)
+except Exception:  # pragma: no cover - numba is a listed dependency; this keeps the export usable without it
+    _greedy_hash = None
+
+
+def _greedy_pairs(pts: np.ndarray, r: float, fixed: np.ndarray | None = None) -> np.ndarray:
+    """Reference implementation (KD-tree pairs). Same result as the hash-grid version."""
     n = len(pts)
     state = np.zeros(n, np.int8)
     if n == 0:
@@ -139,7 +238,6 @@ def greedy_spacing(pts: np.ndarray, r: float, fixed: np.ndarray | None = None) -
         blocked[hi[m]] = True
         newkeep = und & ~blocked
         state[newkeep] = 1
-        # neighbours of newly kept points are dropped
         drop = np.zeros(n, bool)
         k_lo = newkeep[lo] & (state[hi] == 0)
         drop[hi[k_lo]] = True
@@ -149,6 +247,18 @@ def greedy_spacing(pts: np.ndarray, r: float, fixed: np.ndarray | None = None) -
         keep_pairs = (state[lo] == 0) & (state[hi] == 0)
         lo, hi = lo[keep_pairs], hi[keep_pairs]
     return state == 1
+
+
+def greedy_spacing(pts: np.ndarray, r: float, fixed: np.ndarray | None = None) -> np.ndarray:
+    """pts must be sorted best-first. Returns bool keep mask: the greedy maximal subset in which
+    no two kept points are closer than r, preferring earlier (better) points. Points within r of
+    a `fixed` point are dropped. Every dropped point therefore has a kept point within r."""
+    if r <= 0:
+        return np.ones(len(pts), bool)
+    if _greedy_hash is None:
+        return _greedy_pairs(pts, r, fixed)
+    f = np.zeros((0, 3)) if fixed is None else np.ascontiguousarray(fixed, np.float64)
+    return _greedy_hash(np.ascontiguousarray(pts, np.float64), f, float(r))
 
 
 # ----------------------------------------------------------------------------- export
@@ -241,13 +351,7 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
             continue
         # hangar-surface proximity. No floor exception: a station's range offset (1.2 mm, 1 sigma)
         # lifts bare floor by a few mm, so anything that close to the building is not exported.
-        keep = np.ones(len(idx), bool)
-        step = int(c["dist_chunk_points"])
-        sig = pkt.sigma[idx]
-        for s in range(0, len(idx), step):
-            w = world[s:s + step]
-            near = hangar.distance(w) < np.maximum(c["hangar_margin_m"], c["hangar_margin_sigmas"] * sig[s:s + step])
-            keep[s:s + step] = ~near
+        keep = ~near_hangar(hangar, world, pkt.sigma[idx], c)
         idx, world = idx[keep], world[keep]
         stats["after_hangar"] += len(idx)
         if len(idx) == 0:

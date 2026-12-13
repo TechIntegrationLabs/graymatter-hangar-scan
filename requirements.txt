@@ -11,6 +11,7 @@ ruckig==0.19.4
 plyfile==1.1.5
 rtree==1.4.1
 small-gicp==1.0.1
+numba==0.68.1
 fastapi==0.168.0
 uvicorn==0.56.0
 python-multipart==0.0.34
