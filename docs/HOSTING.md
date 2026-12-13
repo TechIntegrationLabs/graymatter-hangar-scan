@@ -6,15 +6,18 @@ deployment, paid plan or new account without Will's explicit go-ahead.
 
 ## What the service needs
 
-Measured on the workstation (4 cores from 2014, no usable GPU), commit e4956a4:
+Measured on the workstation (4 cores from 2014, no usable GPU). Box: commit e4956a4. 787: run
+`b787_f`, same commit, with other jobs sharing the CPU, so its wall clock is an upper bound:
 
 | Object | Simulated mission | Wall clock | Output PLY | Scratch disk |
 |---|---|---|---|---|
 | Box 1.2 x 0.8 x 0.6 m | 11.7 min | 1.6 min | 5 MB (416,520 points) | under 1 GB |
-| Boeing 787-10 sample | see `docs/STATUS.md` | see `docs/STATUS.md` | several GB | tens of GB |
+| Boeing 787-10 sample | 55.0 min | 204 min | 2.58 GB (198,222,486 points) | 43 GB left on disk (19 GB of it the signed packet log; this run predates the clean-up of working files after export) |
 
 - CPU: ray casting and filtering scale with cores. 4 modern vCPU is the floor, 8 is comfortable.
-- RAM: 8 GB is enough for small and medium parts. An aircraft-size object wants 16 GB.
+- RAM: 8 GB is enough for small and medium parts. The 787 run peaked at 41 GB across all Python
+  processes on a machine that was also running other test jobs, so that figure is an upper bound,
+  not a requirement. Plan on 32 GB for an aircraft at full quality until a clean run is measured.
 - Disk: 20 GB free for small objects. An aircraft-size object at full 3 mm density wants 60 GB.
 - One job at a time. The API already queues uploads (SQLite) and runs them in the background;
   the page shows progress, then the replay, the report and the download.
