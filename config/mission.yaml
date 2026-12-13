@@ -8,6 +8,7 @@ discovery:
   cluster_eps_m: 0.35
   min_cluster_points: 30
   persistence_views: 2
+  max_stations: 5               # discovery tour length (coarse domes)
   roi_pad_m: 0.5
 sweep:
   standoff_m: [2.0, 7.0]
@@ -16,6 +17,9 @@ sweep:
   max_incidence_deg: 70
   stop_gain_per_min_m2: 0.05     # stop when estimated new well-sampled area per mission-minute falls below this
   stop_rounds: 3
+  batch: 6                       # stations per NBV round
+mission_budget_s: 14400          # 4 h simulated mission time cap
+battery_dock_soc: 0.15
 export:
   max_predicted_sigma_m: 0.0025
   voxel_m: 0.0015                # keep-best per cell (no centroids)
