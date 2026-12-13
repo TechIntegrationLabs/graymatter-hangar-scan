@@ -15,9 +15,13 @@ sweep:
   clearance_m: 0.35
   target_spacing_m: 0.0025       # aim for <=2.5 mm on-surface spacing
   max_incidence_deg: 70
-  stop_gain_per_min_m2: 0.05     # stop when estimated new well-sampled area per mission-minute falls below this
+  stop_gain_per_min_m2: 0.02     # a station must add at least this much well-sampled area per mission-minute...
+  stop_gain_frac_per_min: 0.001  # ...and at least this fraction of the object's estimated area
+  station_overhead_s: 45         # settle + resection, charged to every candidate when ranking views
   stop_rounds: 3
   batch: 6                       # stations per NBV round
+  surfel_done_fraction: 0.85     # a 15 cm patch is finished when this share of its 2.5 mm cells holds a good point
+  surfel_max_tries: 3            # stations that may aim at a patch before it is given up on
 mission_budget_s: 14400          # 4 h simulated mission time cap
 battery_dock_soc: 0.15
 export:
@@ -25,3 +29,10 @@ export:
   voxel_m: 0.0015                # keep-best per cell (no centroids)
   min_spacing_m: 0.0010          # uniformity pass: drop near-duplicates
   preview_points: 2000000
+localization:
+  aimed_targets: true            # resect on a chosen subset of survey spheres (faster than a full dome search)
+  aimed_sectors: 8               # azimuth sectors
+  aimed_per_bin: 2               # nearest targets taken per sector and mounting height (up to 64 in all)
+  aimed_max_range_m: 60.0
+  aimed_min_used: 12             # below this, or above the sigma below, repeat with the full search
+  aimed_max_sigma_pos_m: 0.0006

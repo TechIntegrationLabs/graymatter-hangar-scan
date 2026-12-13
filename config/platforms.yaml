@@ -39,6 +39,7 @@ platforms:
     hoist_speed_mps: 0.08                  # [ASM] 5 m/min
     accel_mps2: 0.2                        # [ASM]
     head_min_z: 6.0                        # [ASM] lowest allowed scanner height
+    sensor_head_drop_m: 0.9                # [ASM] scanner optical centre below the hook-block underside (rigid frame)
     sway_amplitude_m: 0.002                # GMR sample
     encoder_noise:                          # GMR sample sensor-head prior, per pass
       sigma_xy_m: 0.005

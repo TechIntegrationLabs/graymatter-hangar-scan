@@ -102,3 +102,40 @@ def test_unobserved_space_is_not_free(hangar):
     g = Grid2D(res=0.2)
     g.mark_static_from_hangar(hangar)
     assert not g.free_mask(0.5, require_observed=True).any()
+
+
+def _plane(n, x0, x1, seed):
+    rng = np.random.default_rng(seed)
+    return np.column_stack([rng.uniform(x0, x1, n), rng.uniform(0.0, 0.6, n), np.full(n, 1.0)])
+
+
+def test_coverage_is_measured_per_cell_not_counted():
+    """Scanning one half of a patch three times must not look like finishing the patch, and a
+    patch that is densely sampled everywhere must come out (nearly) complete."""
+    origin = np.array([0.3, 0.3, 5.0])
+    half = SurfelModel(voxel=0.15)
+    half.add_points(_plane(4000, 0.0, 0.6, 1), origin)  # sparse look at the whole plane
+    for seed in (2, 3, 4):
+        pts = _plane(200_000, 0.0, 0.3, seed)  # dense, but only the left half, three times over
+        half.add_points(pts, origin, sigma=np.full(len(pts), 5e-4))
+    f = half.estimated_coverage()["estimated_fraction"]
+    assert 0.35 < f < 0.6
+
+    full = SurfelModel(voxel=0.15)
+    full.add_points(_plane(4000, 0.0, 0.6, 1), origin)
+    pts = _plane(600_000, 0.0, 0.6, 5)
+    full.add_points(pts, origin, sigma=np.full(len(pts), 5e-4))
+    est = full.estimated_coverage()
+    assert est["estimated_fraction"] > 0.97
+    assert abs(est["estimated_area_m2"] - 0.36) < 0.03  # area comes from the patch outline
+
+
+def test_surfels_given_up_after_repeated_tries():
+    m = SurfelModel(voxel=0.15)
+    m.add_points(_plane(4000, 0.0, 0.6, 1), np.array([0.3, 0.3, 5.0]))
+    ids = np.arange(m.n)
+    assert m.worth_trying(3).all()
+    for _ in range(3):
+        m.mark_tried(ids[:5])
+    w = m.worth_trying(3)
+    assert not w[:5].any() and w[5:].all()

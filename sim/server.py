@@ -50,7 +50,13 @@ from sim.platforms.rover import MAST_HEIGHT_M, Rover
 from sim.sensors.tls import TLS, CaptureTooLarge, TLSParams
 from sim.world import World
 
-DOCKS = [(-36.0, -30.0, 0.0), (36.0, -30.0, math.pi), (-36.0, 30.0, 0.0)]
+# Charging docks along the walls (x, y, yaw). Order matters: the first N are used, and they
+# alternate around the building so that any fleet size starts spread out.
+DOCKS = [
+    (-36.0, -30.0, 0.0), (36.0, -30.0, math.pi), (-36.0, 30.0, 0.0), (33.0, 30.0, math.pi),
+    (0.0, -33.0, math.pi / 2), (0.0, 33.0, -math.pi / 2), (-37.0, 0.0, 0.0), (37.0, 0.0, math.pi),
+    (-18.0, -33.0, math.pi / 2), (18.0, 33.0, -math.pi / 2), (18.0, -33.0, math.pi / 2), (-18.0, 33.0, -math.pi / 2),
+]  # fmt: skip
 CRANE_LIMITS = {"bx": (-38.0, 38.0), "ty": (-34.0, 34.0)}
 CRANE_MAX_Z = 20.0  # [ASM] hook cannot rise into the runway girders
 
@@ -215,7 +221,7 @@ class Simulator:
         if not np.all(np.isfinite(tgt)) or not (
             CRANE_LIMITS["bx"][0] <= tgt[0] <= CRANE_LIMITS["bx"][1]
             and CRANE_LIMITS["ty"][0] <= tgt[1] <= CRANE_LIMITS["ty"][1]
-            and lo_z <= tgt[2] <= CRANE_MAX_Z
+            and lo_z <= tgt[2] <= min(CRANE_MAX_Z, u.head_max_z) + 1e-6
         ):
             return self._ack(False, cmd.unit_id, "target outside crane envelope")
         ack, out, t1 = self._drive_common(cmd.unit_id, lambda c: c.drive(tgt, self._others(cmd.unit_id)))
@@ -251,7 +257,10 @@ class Simulator:
         t0 = self.clock.now(uid)
         T = tls.true_pose()
         obs = tls.scan_targets()
-        dur = tls.targets_duration(len(obs), tls.settle_due())
+        wanted = set(cmd.target_ids or ())
+        if wanted:  # aimed scan: only the requested targets are looked at, seen or not
+            obs = [o for o in obs if o[0] in wanted]
+        dur = tls.targets_duration(len(wanted) if wanted else len(obs), tls.settle_due())
         tls.last_scanned_setup = tls.unit.setup_id
         tls.unit.consume(active_s=dur, scan_s=dur)
         t1 = self.clock.advance(uid, dur)

@@ -40,7 +40,9 @@ class Crane:
         self.seed = seed
         self.col = col
         s = cfg["initial_state"]
-        self.est = np.array([s["bridge_x"], s["trolley_y"], s["hook_z"]], float)
+        # state z is the scanner optical centre, which hangs below the hook-block underside
+        self.head_max_z = float(s["hook_z"]) - float(cfg.get("sensor_head_drop_m", 0.0))
+        self.est = np.array([s["bridge_x"], s["trolley_y"], self.head_max_z], float)
         self.true = self.est.copy()
         self.heading = self.roll = self.pitch = 0.0
         self.sway = np.zeros(2)

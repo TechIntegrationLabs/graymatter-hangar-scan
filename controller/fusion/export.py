@@ -3,8 +3,8 @@
 Filters (all per point, no averaging, every output row is one real measured point):
   a. drop mixed returns, predicted sigma > max_predicted_sigma_m, incidence > max_incidence_deg
      (PCA normals over 16 neighbours on a 5 mm voxel copy of each packet)
-  b. drop points within hangar_margin_m of the hangar surface, except points within
-     floor_zone_m above the floor inside the ROI footprint (objects touch the floor)
+  b. keep only the discovered region of interest; drop points within
+     max(hangar_margin_m, hangar_margin_sigmas * sigma) of the hangar surface
   c. keep-best: one voxel grid cell (voxel_m) keeps the real point with the lowest predicted sigma
   d. uniformity: greedy by sigma, drop points closer than min_spacing_m to a better kept point
 
@@ -33,9 +33,6 @@ DEFAULTS = {
     "normal_voxel_m": 0.005,
     "normal_knn": 16,
     "hangar_margin_m": 0.004,
-    "floor_zone_m": 0.25,
-    "floor_exception_min_z_m": 0.0025,
-    "floor_exception_sigmas": 4.0,
     "hangar_margin_sigmas": 4.0,
     "roi_margin_m": 0.05,
     "shard_voxels": 2048,
@@ -242,21 +239,14 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
         stats["after_roi"] += len(idx)
         if len(idx) == 0:
             continue
-        # hangar-surface proximity
+        # hangar-surface proximity. No floor exception: a station's range offset (1.2 mm, 1 sigma)
+        # lifts bare floor by a few mm, so anything that close to the building is not exported.
         keep = np.ones(len(idx), bool)
         step = int(c["dist_chunk_points"])
         sig = pkt.sigma[idx]
         for s in range(0, len(idx), step):
             w = world[s:s + step]
             near = hangar.distance(w) < np.maximum(c["hangar_margin_m"], c["hangar_margin_sigmas"] * sig[s:s + step])
-            if bounds is not None and near.any():
-                z = w[:, 2]
-                # floor exception: something resting on the floor, clearly above the floor's own noise
-                zmin = np.maximum(c["floor_exception_min_z_m"], c["floor_exception_sigmas"] * sig[s:s + step])
-                inroi = ((w[:, 0] >= bounds[0][0]) & (w[:, 0] <= bounds[1][0])
-                         & (w[:, 1] >= bounds[0][1]) & (w[:, 1] <= bounds[1][1])
-                         & (z <= c["floor_zone_m"]) & (z >= zmin))
-                near &= ~inroi
             keep[s:s + step] = ~near
         idx, world = idx[keep], world[keep]
         stats["after_hangar"] += len(idx)
@@ -273,7 +263,7 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
         rec["xyz"] = world
         rec["sig"] = pkt.sigma[idx]
         rec["pid"] = pkt.packet_id
-        rec["idx"] = idx
+        rec["idx"] = pkt.original_index(idx)
         rec["sid"] = pkt.sensor_index
         shards.add(rec)
     shards.flush()

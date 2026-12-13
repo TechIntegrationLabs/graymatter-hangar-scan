@@ -17,7 +17,7 @@ import numpy as np
 import open3d as o3d
 
 FINEST_STEP = 0.0003  # RTC500 3 mm @ 10 m
-COLUMN_RATE = 116.0  # columns/s; replaced by the sim-calibrated value at integration
+COLUMN_RATE = 104.72  # columns per second, RTC dome at 0.6 mrad in 100 s (config/sensors.yaml)
 POINT_RATE = 2.0e6
 SETUP_S = 8.0
 
@@ -59,12 +59,12 @@ class OcclusionScene:
 
 def evaluate_candidate(c: Candidate, centres, normals, need, occ: OcclusionScene, s_target: float,
                        max_inc_deg: float = 70.0, max_range: float = 25.0, min_range: float = 0.8,
-                       voxel: float = 0.15) -> Candidate:
+                       voxel: float = 0.15, finest_step: float = FINEST_STEP) -> Candidate:
     d = centres - c.xyz[None]
     r = np.linalg.norm(d, axis=1)
     u = d / r[:, None]
     cosi = -np.einsum("ij,ij->i", u, normals)
-    max_r_spacing = s_target * np.clip(cosi, 1e-3, 1) / FINEST_STEP
+    max_r_spacing = s_target * np.clip(cosi, 1e-3, 1) / finest_step
     cand = need & (cosi >= np.cos(np.radians(max_inc_deg))) & (r <= np.minimum(max_range, max_r_spacing)) \
         & (r >= min_range)
     idx = np.nonzero(cand)[0]
@@ -79,11 +79,11 @@ def evaluate_candidate(c: Candidate, centres, normals, need, occ: OcclusionScene
     if len(idx) == 0:
         c.window, c.capture_s = None, 0.0
         return c
-    c.window, c.capture_s = scan_window(c.xyz, centres[idx], r[idx], cosi[idx], s_target, voxel)
+    c.window, c.capture_s = scan_window(c.xyz, centres[idx], r[idx], cosi[idx], s_target, voxel, finest_step)
     return c
 
 
-def scan_window(origin, pts, rng, cosi, s_target, voxel):
+def scan_window(origin, pts, rng, cosi, s_target, voxel, finest_step: float = FINEST_STEP):
     """Azimuth/elevation window (levelled sensor frame, az measured from world +X) covering pts."""
     d = pts - origin[None]
     az = np.arctan2(d[:, 1], d[:, 0])
@@ -99,8 +99,8 @@ def scan_window(origin, pts, rng, cosi, s_target, voxel):
     el_min, el_max = max(el.min() - pad, np.radians(-60)), min(el.max() + pad, np.radians(90))
     # Step for the bulk of the window: surfels at poor incidence are better served by another
     # station, so they must not force the finest step on everything else.
-    need = s_target * np.clip(cosi, 0.5, 1) / rng
-    step = float(np.clip(np.percentile(need, 15), FINEST_STEP, 0.005))
+    need = s_target * np.clip(cosi, 0.7, 1) / rng
+    step = float(np.clip(np.percentile(need, 15), finest_step, 0.005))
     ncol = (az_max - az_min) / step
     nrow = (el_max - el_min) / step
     t = max(ncol * nrow / POINT_RATE, ncol / COLUMN_RATE) + SETUP_S
@@ -108,7 +108,8 @@ def scan_window(origin, pts, rng, cosi, s_target, voxel):
 
 
 def select_batch(cands: list[Candidate], area: np.ndarray, need_frac: np.ndarray, start_xy: np.ndarray,
-                 travel_speed: float, max_batch: int = 8, min_gain_per_s: float = 0.0) -> list[Candidate]:
+                 travel_speed: float, max_batch: int = 8, min_gain_per_s: float = 0.0,
+                 travel_time=None, station_overhead_s: float = 0.0) -> list[Candidate]:
     """Lazy-greedy: maximise (new weighted area) / (capture + travel) with diminishing returns."""
     remaining = need_frac.copy()  # 1 - covered fraction, per surfel
     pos = np.asarray(start_xy, float)
@@ -116,8 +117,11 @@ def select_batch(cands: list[Candidate], area: np.ndarray, need_frac: np.ndarray
 
     def score(c):
         g = float(np.sum(area[c.visible] * remaining[c.visible] * c.weights))
-        travel = np.linalg.norm(np.asarray(c.xyz[:2]) - pos) / travel_speed
-        return g, g / (c.capture_s + travel + 1e-6)
+        if travel_time is not None:
+            travel = travel_time(pos, c)
+        else:
+            travel = np.linalg.norm(np.asarray(c.xyz[:2]) - pos[:2]) / travel_speed
+        return g, g / (c.capture_s + travel + station_overhead_s + 1e-6)
 
     heap = []
     for i, c in enumerate(cands):
@@ -136,7 +140,7 @@ def select_batch(cands: list[Candidate], area: np.ndarray, need_frac: np.ndarray
         chosen.append(c)
         # assume a chosen view samples its visible surfels to ~weight quality
         remaining[c.visible] *= (1.0 - np.clip(c.weights, 0, 1))
-        pos = np.asarray(c.xyz[:2], float)
+        pos = np.asarray(c.xyz if travel_time is not None else c.xyz[:2], float)
     return chosen
 
 
@@ -163,3 +167,68 @@ def order_route(cands: list[Candidate], start_xy) -> list[Candidate]:
                     route[a:b + 1] = route[a:b + 1][::-1]
                     improved = True
     return [cands[k - 1] for k in route[1:]]
+
+
+STEP_LADDER = 2.0 ** (0.5 * np.arange(0, 9))  # step classes: finest x sqrt(2)^k
+
+
+EL_LIMITS = (float(np.radians(-60.0)), float(np.radians(90.0)))  # instrument dome, sensor frame
+TILE_RAD = float(np.radians(3.0))
+
+
+def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float = TILE_RAD, el_lim=EL_LIMITS):
+    """One azimuth sweep, split into runs of constant angular step.
+
+    A spinning-mirror scanner takes the same time per azimuth column whatever the elevation
+    window, so the fastest way to sample a set of surface patches is to visit every azimuth
+    once, at the step its most demanding patch needs, with the elevation window shrunk to
+    what is needed there. Inputs are per patch, in the sensor frame: direction (az, el),
+    range, the angular step that gives the target spacing on it, and its angular half-size.
+
+    Returns [(az0, az1, el0, el1, step), ...] with az in [-pi, pi], non-overlapping.
+    """
+    n_t = int(round(2 * np.pi / tile_rad))
+    tile = 2 * np.pi / n_t
+    cls = np.full(n_t, -1, int)
+    lo = np.full(n_t, np.inf)
+    hi = np.full(n_t, -np.inf)
+    if len(az) == 0:
+        return []
+    ladder = finest_step * STEP_LADDER
+    k = np.clip(np.searchsorted(ladder, need_step, side="right") - 1, 0, len(ladder) - 1)
+    # every tile a patch touches (centre +- pad), at most 3 tiles either side
+    span = np.minimum(np.ceil(pad / tile).astype(int), 3)
+    centre = np.floor((az + np.pi) / tile).astype(int)
+    for d in range(-3, 4):
+        sel = np.abs(d) <= span
+        if not sel.any():
+            continue
+        t = (centre[sel] + d) % n_t
+        ks, e0, e1 = k[sel], el[sel] - pad[sel], el[sel] + pad[sel]
+        order = np.argsort(ks)  # robust class per tile: the 10th percentile of what is asked for
+        t, ks, e0, e1 = t[order], ks[order], e0[order], e1[order]
+        np.minimum.at(lo, t, e0)
+        np.maximum.at(hi, t, e1)
+        for ti in np.unique(t):
+            kk = ks[t == ti]
+            c = int(kk[min(len(kk) - 1, len(kk) // 10)])
+            cls[ti] = c if cls[ti] < 0 else min(cls[ti], c)
+    runs = []
+    i = 0
+    while i < n_t:
+        if cls[i] < 0:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n_t and cls[j + 1] == cls[i]:
+            j += 1
+        e0 = max(float(lo[i:j + 1].min()), el_lim[0])
+        e1 = min(float(hi[i:j + 1].max()), el_lim[1])
+        if e1 > e0:
+            runs.append((-np.pi + i * tile, -np.pi + (j + 1) * tile, e0, e1, float(ladder[cls[i]])))
+        i = j + 1
+    return runs
+
+
+def sweep_time(runs) -> float:
+    return float(sum((r[1] - r[0]) / r[4] for r in runs) / COLUMN_RATE)

@@ -29,6 +29,10 @@ class Packet:
     mixed: np.ndarray  # uint8 [N]
     rng: np.ndarray  # float32 [N] range
     cov6: np.ndarray | None = None
+    index: np.ndarray | None = None  # uint32 [N] row in the original packet (None = all rows kept)
+
+    def original_index(self, sel: np.ndarray) -> np.ndarray:
+        return sel if self.index is None else self.index[sel]
 
     def world(self, sel: slice | np.ndarray | None = None) -> np.ndarray:
         p = self.xyz if sel is None else self.xyz[sel]
@@ -48,16 +52,22 @@ class RawPointStore:
         self.total_points = 0
 
     # ------------------------------------------------------------------ writing
-    def add(self, batch: PointBatch, station: StationPose, sensor_index: int) -> int:
+    def add(self, batch: PointBatch, station: StationPose, sensor_index: int, keep: np.ndarray | None = None) -> int:
+        """Store a packet. `keep` (bool [N]) stores a subset; rows remember their original index."""
         if not station.ok:
             raise ValueError("refusing to store points for an unlocalized station")
         xyz = np.ascontiguousarray(batch.xyz, dtype=np.float32).reshape(-1, 3)
         q = np.asarray(batch.quality, np.float64)
+        mixed = np.asarray(batch.mixed, np.uint8)
+        index = None
+        if keep is not None and not keep.all():
+            index = np.flatnonzero(keep).astype(np.uint32)
+            xyz, q, mixed = xyz[index], q[index], mixed[index]
         r = np.linalg.norm(xyz.astype(np.float64), axis=1)
         sig = np.sqrt(q**2 + station.sigma_pos**2 + (station.sigma_rot * r) ** 2
                       + (ANGULAR_SIGMA_RAD * r) ** 2).astype(np.float32)
         pkt = Packet(int(batch.packet_id), int(sensor_index), np.array(station.T_world_sensor, float),
-                     xyz, sig, np.asarray(batch.mixed, np.uint8), r.astype(np.float32), station.cov6)
+                     xyz, sig, mixed, r.astype(np.float32), station.cov6, index)
         self._meta[pkt.packet_id] = (len(xyz), pkt.T, pkt.sensor_index, station.cov6)
         self._mem[pkt.packet_id] = pkt
         self._mem_points += len(xyz)
@@ -70,7 +80,8 @@ class RawPointStore:
         self._spool.mkdir(parents=True, exist_ok=True)
         for pid, pkt in list(self._mem.items()):
             path = self._spool / f"packet_{pid}.npz"
-            np.savez(path, xyz=pkt.xyz, sigma=pkt.sigma, mixed=pkt.mixed, rng=pkt.rng)
+            extra = {} if pkt.index is None else {"index": pkt.index}
+            np.savez(path, xyz=pkt.xyz, sigma=pkt.sigma, mixed=pkt.mixed, rng=pkt.rng, **extra)
             self._disk[pid] = path
             del self._mem[pid]
         self._mem_points = 0
@@ -100,7 +111,8 @@ class RawPointStore:
             return self._mem[pid]
         with np.load(self._disk[pid]) as z:
             n, T, si, cov = self._meta[pid]
-            return Packet(pid, si, T, z["xyz"], z["sigma"], z["mixed"], z["rng"], cov)
+            index = z["index"] if "index" in z.files else None
+            return Packet(pid, si, T, z["xyz"], z["sigma"], z["mixed"], z["rng"], cov, index)
 
     def iter_packets(self) -> Iterator[Packet]:
         for pid in self.packet_ids:

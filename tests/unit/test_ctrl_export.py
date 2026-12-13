@@ -135,27 +135,53 @@ def test_filters_mixed_incidence_hangar(tmp_path):
     assert len(read_ply(out2 / "object.ply")[0]) == 0
 
 
-def test_floor_exception_inside_roi(tmp_path):
+def test_roi_crop_and_no_floor_leak(tmp_path):
+    """Only the discovered region is exported, and bare floor lifted a few mm by a station's
+    range offset never is (there is deliberately no floor exception)."""
     rng = np.random.default_rng(6)
     store = RawPointStore(tmp_path / "raw")
     T = se3.from_planar(-3.0, 0.0, 0.0, 1.6)
     n = 3000
-    ww = np.column_stack([rng.uniform(0, 0.4, n), rng.uniform(-0.2, 0.2, n), rng.uniform(0.004, 0.2, n)])
-    pb = PointBatch(0, signing.GENESIS, "", "tls0", 0.0, se3.apply(se3.inv(T), ww).astype(np.float32),
-                    np.full(n, 0.0003, np.float32), np.zeros(n, np.uint8))
-    store.add(pb, _station(T), 0)
+    inside = np.column_stack([rng.uniform(0, 0.4, n), rng.uniform(-0.2, 0.2, n), rng.uniform(0.05, 0.2, n)])
+    outside = inside + np.array([5.0, 0.0, 0.0])
+    lifted_floor = np.column_stack([rng.uniform(0, 0.4, n), rng.uniform(-0.2, 0.2, n), rng.uniform(0.0025, 0.0035, n)])
+    for pid, ww in enumerate((inside, outside, lifted_floor)):
+        pb = PointBatch(pid, signing.GENESIS, "", "tls0", 0.0, se3.apply(se3.inv(T), ww).astype(np.float32),
+                        np.full(n, 0.0003, np.float32), np.zeros(n, np.uint8))
+        store.add(pb, _station(T), 0)
 
-    class NearAll:
+    class Floor:
         def distance(self, p):
-            return np.full(len(p), 0.001)
+            return np.abs(np.asarray(p)[:, 2])
 
     roi = (np.array([-0.5, -0.5, 0.0]), np.array([1.0, 0.5, 1.0]))
-    e = export(store, tmp_path / "a", {**CFG, "min_spacing_m": 0.0, "max_incidence_deg": 90.0},
-               hangar=NearAll(), roi=roi)
-    assert e["output"] > 100
-    e2 = export(store, tmp_path / "b", {**CFG, "min_spacing_m": 0.0, "max_incidence_deg": 90.0},
-                hangar=NearAll(), roi=None)
-    assert e2["output"] == 0
+    export(store, tmp_path / "a", {**CFG, "min_spacing_m": 0.0, "max_incidence_deg": 90.0}, hangar=Floor(), roi=roi)
+    prov = np.load(tmp_path / "a" / "provenance.npz")
+    assert (prov["packet_id"] == 0).sum() > 100
+    assert (prov["packet_id"] == 1).sum() == 0  # outside the region of interest
+    assert (prov["packet_id"] == 2).sum() == 0  # within the hangar margin of the floor
+
+
+def test_subset_store_keeps_original_row_index(tmp_path):
+    """A packet stored through a keep-mask must still export the row numbers of the original
+    packet, or the provenance audit could not find the measurement."""
+    rng = np.random.default_rng(7)
+    store = RawPointStore(tmp_path / "raw", spill_points=10)  # force the spill path
+    T = se3.from_planar(-3.0, 0.0, 0.0, 1.6)
+    n = 2000
+    ww = np.column_stack([rng.uniform(0, 0.4, n), rng.uniform(-0.2, 0.2, n), rng.uniform(0.05, 0.2, n)])
+    pb = PointBatch(0, signing.GENESIS, "", "tls0", 0.0, se3.apply(se3.inv(T), ww).astype(np.float32),
+                    np.full(n, 0.0003, np.float32), np.zeros(n, np.uint8))
+    keep = np.zeros(n, bool)
+    keep[1000:] = True
+    store.add(pb, _station(T), 0, keep=keep)
+    assert store.get(0).xyz.shape[0] == 1000
+    export(store, tmp_path / "a", {**CFG, "min_spacing_m": 0.0, "max_incidence_deg": 90.0}, hangar=_NoHangar())
+    prov = np.load(tmp_path / "a" / "provenance.npz")
+    assert len(prov["index"]) > 100 and prov["index"].min() >= 1000
+    xyz = read_ply(tmp_path / "a" / "object.ply")[0]
+    back = se3.apply(T, pb.xyz[prov["index"]].astype(np.float64)).astype(np.float32)
+    assert np.abs(back - xyz).max() < 1e-5
 
 
 def test_spill_and_greedy_spacing(tmp_path):

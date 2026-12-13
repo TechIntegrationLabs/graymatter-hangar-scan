@@ -64,9 +64,14 @@ class MoveCrane:
 
 @dataclass
 class ScanTargets:
-    """Quick target-acquisition scan (survey spheres / checkerboards) from a TLS."""
+    """Quick target-acquisition scan (survey spheres / checkerboards) from a TLS.
+
+    target_ids: surveyed targets to aim at (the controller picks them from the survey file
+    and its own pose estimate). Empty = search the whole dome for every target.
+    """
 
     sensor_id: str
+    target_ids: list[str] = field(default_factory=list)
 
 
 @dataclass

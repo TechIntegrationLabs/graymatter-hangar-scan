@@ -15,6 +15,10 @@ Mission stages
      sensed free space; at each station resect, then capture range-binned windows.
   4. Stop when the best gain per minute falls below the threshold for N rounds or the
      time budget runs out; export, reports, Finish.
+
+Several units (rovers, the overhead crane) work at the same time. Each has its own mission
+clock in the simulator, so the scheduler always advances the unit whose clock is lowest:
+a unit never plans with information another unit will only acquire later.
 """
 from __future__ import annotations
 
@@ -36,15 +40,26 @@ from controller.fusion.store import RawPointStore
 from controller.localization.station import StationPose, localize_station
 from controller.planning import nbv
 from controller.planning.path import Grid2D, path_length
-from controller.planning.surfels import SurfelModel
+from controller.planning.surfels import SurfelModel, _pack, _vox_keys
 
 REPO = Path(__file__).resolve().parents[1]
 ANGULAR_SIGMA = 4.85e-5 * 1.5  # RTC 10" x realism factor (config/sensors.yaml)
 MAX_RAYS_PER_CAPTURE = 2.0e7  # instrument accepts up to 25 M rays per request
+CRANE_CLEARANCE_M = 1.5  # head above anything we have measured below it
 
 
 def _load_yaml(name: str) -> dict:
     return yaml.safe_load((REPO / "config" / name).read_text())
+
+
+def _crane_max_z() -> float:
+    """Highest scanner position: hook fully raised, scanner hanging below it (config/platforms.yaml)."""
+    hc = _load_yaml("platforms.yaml")["platforms"]["hangar_crane"]
+    return float(hc["initial_state"]["hook_z"]) - float(hc.get("sensor_head_drop_m", 0.0))
+
+
+CRANE_MAX_Z = _crane_max_z()
+CRANE_ENVELOPE = ((-38.0, 38.0), (-34.0, 34.0), (6.0, CRANE_MAX_Z))
 
 
 def load_survey() -> dict:
@@ -92,10 +107,13 @@ class Mission:
         self.log = log
         self.map = HangarMap()
         self.survey = load_survey()
+        self.sensor_cfg = _load_yaml("sensors.yaml")["sensors"]
+        self.platform_cfg = _load_yaml("platforms.yaml")
         self.plan_f = open(self.out / "plan.jsonl", "w")
         self.stations: list[StationRecord] = []
         self.safety: list[dict] = []
         self.mission_time = 0.0
+        self.clock: dict[str, float] = {}
         self.wall0 = time.time()
         sw = self.cfg.get("sweep", {})
         self.s_target = float(sw.get("target_spacing_m", 0.0025))
@@ -107,21 +125,34 @@ class Mission:
         self.roi = {"lo": [0, 0, 0], "hi": [0, 0, 0], "n_clusters": 0, "persistent": False}
         self.target_xyz = np.array([v[0] for v in self.survey.values()])
         self._store = None
-        self.packet_poses: dict[int, list] = {}
+        self.queue: dict[str, list[nbv.Candidate]] = {}
+        self.last_path: dict[str, tuple[float, np.ndarray]] = {}  # rover -> (arrival time, waypoints)
+        self.tour = [(-30, -26), (0, -30), (30, -26), (34, 0), (30, 26), (0, 30), (-30, 26), (-34, 0)]
+        self.discovery_stations = 0
+        self.sigma_keep = float(self.cfg.get("export", {}).get("max_predicted_sigma_m", 0.0025))
+        self.roi_keep_margin = float(self.cfg.get("discovery", {}).get("roi_keep_margin_m", 1.0))
+        self.points_received = 0
+        self.points_stored = 0
+        self.budget_s = float(os.environ.get("HANGAR_MISSION_BUDGET_S") or self.cfg.get("mission_budget_s", 4 * 3600))
 
     # ------------------------------------------------------------------ plumbing
     def emit(self, kind: str, **kw):
         kw["kind"] = kind
-        kw["t"] = self.mission_time
+        kw.setdefault("t", self.clock.get(kw.get("unit"), self.mission_time))
         self.plan_f.write(json.dumps(kw, default=_jsonable) + "\n")
         self.plan_f.flush()
 
     def call(self, msg):
+        unit = getattr(msg, "unit_id", None) or self.unit_of_sensor.get(getattr(msg, "sensor_id", None))
         r = self.c.call(msg)
         if isinstance(r, m.Ack):
             self.mission_time = max(self.mission_time, r.mission_time)
+            if unit is not None:
+                self.clock[unit] = max(self.clock[unit], float(r.t))
             for o in r.odometry:
                 self.odo[o.unit_id] = np.asarray(o.pose_estimate, float)
+            for cr in r.crane:
+                self.est[cr.unit_id] = np.array([cr.bridge_x, cr.trolley_y, cr.head_z], float)
             for b in r.battery:
                 self.soc[b.unit_id] = b.soc
             for s in r.safety:
@@ -131,6 +162,8 @@ class Mission:
                 self.log(f"[safety] {ev}")
         elif hasattr(r, "t"):
             self.mission_time = max(self.mission_time, float(r.t))
+            if unit is not None:
+                self.clock[unit] = max(self.clock[unit], float(r.t))
         return r
 
     @property
@@ -143,38 +176,81 @@ class Mission:
     def hello(self):
         fi = self.c.call(m.Hello())
         self.fleet = fi
-        self.rovers = [u for u in fi.units if u.kind == "rover"]
-        self.cranes = [u for u in fi.units if u.kind == "crane"]
+        self.kind = {u.unit_id: u.kind for u in fi.units}
         self.mount = {s: np.asarray(v, float).reshape(4, 4) for u in fi.units for s, v in u.sensor_mounts.items()}
         self.sensor_of = {u.unit_id: u.sensor_ids[0] for u in fi.units if u.sensor_ids}
+        self.unit_of_sensor = {s: u.unit_id for u in fi.units for s in u.sensor_ids}
         self.sensor_index = {s: i for i, s in enumerate(sorted(self.mount))}
         self.odo = {u.unit_id: np.asarray(u.start_estimate, float) for u in fi.units}
-        self.est = {u.unit_id: np.asarray(u.start_estimate, float) for u in fi.units}  # best planar estimate
+        self.est = {u.unit_id: np.asarray(u.start_estimate, float) for u in fi.units}
         self.soc = {u.unit_id: 1.0 for u in fi.units}
+        self.clock = {u.unit_id: 0.0 for u in fi.units}
+        self.finest = {}
+        for u in fi.units:
+            step = 0.0003
+            for key, sc in self.sensor_cfg.items():
+                if key in u.product:
+                    step = float(sc["resolution"]["finest_step_rad"])
+            self.finest[u.unit_id] = step
         self.emit("fleet", units=[{"unit": u.unit_id, "kind": u.kind, "product": u.product,
                                    "sensors": u.sensor_ids} for u in fi.units])
-        self.log(f"fleet: {[u.unit_id for u in fi.units]} contract {fi.contract_version}")
+        self.log(f"fleet: {[(u.unit_id, self.finest[u.unit_id]) for u in fi.units]} contract {fi.contract_version}")
 
     # ------------------------------------------------------------------ station
     def localize(self, unit: str) -> tuple[bool, StationRecord | None]:
         sensor = self.sensor_of[unit]
-        ts = self.call(m.ScanTargets(sensor_id=sensor))
+        ids = self.pick_targets(unit)
+        ts = self.call(m.ScanTargets(sensor_id=sensor, target_ids=ids))
         res = localize_station(ts, self.survey)
+        loc = self.cfg.get("localization", {})
+        if ids and (not res.ok or len(res.used) < int(loc.get("aimed_min_used", 12))
+                    or res.sigma_pos > float(loc.get("aimed_max_sigma_pos_m", 0.0006))):
+            self.emit("resection_retry", unit=unit, aimed=len(ids), seen=len(ts.observations))
+            ts = self.call(m.ScanTargets(sensor_id=sensor))  # fall back to the full search
+            res = localize_station(ts, self.survey)
         if not res.ok:
             n = len(ts.observations)
             self.log(f"[resect] {unit} failed: {res.message} ({n} targets)")
             self.emit("resection_failed", unit=unit, targets=n, message=res.message)
             return False, None
         res.sensor_id = sensor
-        rec = StationRecord(unit=unit, sensor=sensor, t=self.mission_time, T_world_sensor=res.T_world_sensor.tolist(),
+        rec = StationRecord(unit=unit, sensor=sensor, t=self.clock[unit], T_world_sensor=res.T_world_sensor.tolist(),
                             sigma_pos_m=res.sigma_pos, sigma_rot_rad=res.sigma_rot,
                             targets_used=len(res.used), rms_m=res.rms, pose=res)
         self.stations.append(rec)
-        T_wc = res.T_world_sensor @ se3.inv(self.mount[sensor])
-        self.est[unit] = planar_of(T_wc)
+        if self.kind[unit] == "rover":
+            T_wc = res.T_world_sensor @ se3.inv(self.mount[sensor])
+            self.est[unit] = planar_of(T_wc)
         self.emit("station", unit=unit, sensor=sensor, T=rec.T_world_sensor, sigma_pos_m=rec.sigma_pos_m,
                   sigma_rot_rad=rec.sigma_rot_rad, targets=rec.targets_used, rms_m=rec.rms_m)
         return True, rec
+
+    def pick_targets(self, unit: str) -> list[str]:
+        """Survey targets to aim at from where this unit believes it is: per azimuth sector the
+        nearest one at each mounting height, so the set surrounds the instrument and spans height."""
+        loc = self.cfg.get("localization", {})
+        if not bool(loc.get("aimed_targets", True)):
+            return []
+        e = np.asarray(self.est[unit], float)
+        if self.kind[unit] == "rover":
+            o = np.array([e[0], e[1], float(self.mount[self.sensor_of[unit]][2, 3])])
+        else:
+            o = e[:3]
+        ids = list(self.survey)
+        d = self.target_xyz - o
+        r = np.linalg.norm(d, axis=1)
+        sector = np.floor((np.arctan2(d[:, 1], d[:, 0]) + np.pi) / (2 * np.pi) * int(loc.get("aimed_sectors", 8)))
+        level = np.round(self.target_xyz[:, 2])
+        per_bin = int(loc.get("aimed_per_bin", 2))
+        taken: dict[tuple, int] = {}
+        out = []
+        for i in np.argsort(r):  # nearest first: a sphere's centre noise grows with range
+            if 1.0 < r[i] < float(loc.get("aimed_max_range_m", 60.0)):
+                key = (int(sector[i]), float(level[i]))
+                if taken.get(key, 0) < per_bin:
+                    taken[key] = taken.get(key, 0) + 1
+                    out.append(ids[int(i)])
+        return out
 
     def capture_all(self, rec: StationRecord, window, purpose: str):
         """Capture a window, split in azimuth so that no request exceeds the instrument's ray cap."""
@@ -192,7 +268,6 @@ class Mission:
 
     def capture(self, rec: StationRecord, window, purpose: str):
         az0, az1, el0, el1, step = window
-        el0, el1 = max(el0, np.radians(-60.0)), min(el1, np.radians(90.0))
         pb = self.call(m.Capture(sensor_id=rec.sensor, az_min=float(az0), az_max=float(az1), el_min=float(el0),
                                  el_max=float(el1), step=float(step)))
         if not isinstance(pb, m.PointBatch):
@@ -205,67 +280,71 @@ class Mission:
                   purpose=purpose)
         if n == 0:
             return pb, np.zeros((0, 3)), np.zeros(0)
-        self.store.add(pb, rec.pose, self.sensor_index[rec.sensor])
-        self.packet_poses[pb.packet_id] = T.tolist()
         xyz = pb.xyz.astype(np.float64)
         world = se3.apply(T, xyz)
         rng = np.linalg.norm(xyz, axis=1)
         sigma = np.sqrt(pb.quality.astype(float) ** 2 + rec.sigma_pos_m**2 + (rec.sigma_rot_rad * rng) ** 2
                         + (ANGULAR_SIGMA * rng) ** 2)
         sigma[pb.mixed.astype(bool)] = np.inf
+        # keep for export only what can ever be exported (the packet itself stays whole in the
+        # simulator's signed log; rows keep their original index for provenance)
+        keep = sigma <= self.sigma_keep
+        if purpose == "detail" and self.roi.get("n_clusters", 0):
+            lo = np.asarray(self.roi["lo"]) - self.roi_keep_margin
+            hi = np.asarray(self.roi["hi"]) + self.roi_keep_margin
+            keep &= np.all((world >= lo) & (world <= hi), axis=1)
+        self.points_received += n
+        self.points_stored += int(keep.sum())
+        self.store.add(pb, rec.pose, self.sensor_index[rec.sensor], keep=keep)
         return pb, world, sigma
+
+    def update_maps(self, rec: StationRecord, world: np.ndarray, sigma: np.ndarray):
+        """Free-space evidence for ground paths from one capture."""
+        ok = np.isfinite(sigma)
+        if self.kind[rec.unit] == "rover":
+            self.grid.mark_observed_rays(np.asarray(rec.T_world_sensor)[:2, 3], world[ok])
+        else:  # looking down: a floor return means the floor cell itself was seen
+            floor = ok & (np.abs(world[:, 2]) < 0.03)
+            self.grid.mark_observed(world[floor, :2])
 
     # ------------------------------------------------------------------ discovery
     def discovery_scan(self, rec: StationRecord, step: float):
         win = (-np.pi, np.pi, np.radians(-60.0), np.radians(90.0), step)
+        sid = len(self.stations) - 1
         for pb, world, sigma in self.capture_all(rec, win, "discovery"):
-            self.grid.mark_observed_rays(np.asarray(rec.T_world_sensor)[:2, 3], world[np.isfinite(sigma)])
+            self.update_maps(rec, world, sigma)
             fg = extract_foreground(pb, rec.pose, self.map, target_xyz=self.target_xyz,
                                     margin_m=float(self.cfg["discovery"].get("foreground_margin_m", 0.08)))
             mask = fg.fg_mask | fg.floor_mask
             pts = fg.world[mask].astype(np.float64)
-            self.roi_acc.add(len(self.stations) - 1, pts)
-            self.log(f"[discovery] station {len(self.stations)}: {len(world)} returns, {len(pts)} foreground")
+            self.roi_acc.add(sid, pts)
+            self.log(f"[discovery] {rec.unit} station {sid + 1}: {len(world)} returns, {len(pts)} foreground")
             if len(pts):
                 self.grid.mark_points(pts, z_max=2.1)
-                self.surfels.add_points(pts, sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3], sigma=sigma[mask])
+            solid = fg.fg_mask  # the planning model starts from range-test foreground only
+            if solid.any():
+                self.surfels.add_points(fg.world[solid].astype(np.float64),
+                                        sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3], sigma=sigma[solid])
+        self.discovery_stations += 1
+        self.update_roi()
 
     def update_roi(self):
         r = self.roi_acc.compute()
         self.roi_result = r if r.ok else None
         roi = {"lo": r.aabb_min.tolist(), "hi": r.aabb_max.tolist(), "n_clusters": int(r.n_clusters),
                "persistent": bool(r.ok and self.roi_acc.n_stations >= 2), "message": r.message}
+        if roi != self.roi:
+            self.emit("roi", lo=roi["lo"], hi=roi["hi"], clusters=roi["n_clusters"])
         self.roi = roi
-        self.emit("roi", lo=list(map(float, roi["lo"])), hi=list(map(float, roi["hi"])),
-                  clusters=int(roi.get("n_clusters", 0)))
         return roi
 
-    def discovery_tour(self, unit: str):
-        step = float(self.cfg["discovery"].get("coarse_step_rad", 0.0012))
-        # wall-side stations, visited nearest-first through observed free floor
-        tour = [(-30, -26), (0, -30), (30, -26), (34, 0), (30, 26), (0, 30), (-30, 26), (-34, 0)]
-        max_tour = int(self.cfg["discovery"].get("max_stations", 5))
-        visited = 0
-        while visited < max_tour and tour:
-            here = self.est[unit][:2]
-            tour.sort(key=lambda p: np.hypot(p[0] - here[0], p[1] - here[1]))
-            goal = np.array(tour.pop(0), float)
-            if not self.drive(unit, goal):
-                continue
-            ok, rec = self.localize(unit)
-            if not ok:
-                continue
-            self.discovery_scan(rec, step)
-            visited += 1
-            roi = self.update_roi()
-            if visited >= 3 and roi.get("persistent", False):
-                break
-
-    # ------------------------------------------------------------------ motion
+    # ------------------------------------------------------------------ motion: rover
     def drive(self, unit: str, goal_xy: np.ndarray, yaw: float | None = None) -> bool:
         inflate = 0.44 + float(self.cfg["sweep"].get("clearance_m", 0.35))
-        free = self.grid.free_mask(inflate)
+        free = self.grid.free_mask(inflate) & ~self.other_rovers_mask(unit)
         start = self.est[unit][:2]
+        k0 = self.grid.ij(np.asarray(start)[None])[0]
+        free[max(k0[0] - 2, 0):k0[0] + 3, max(k0[1] - 2, 0):k0[1] + 3] = True  # never trapped at the start cell
         wp = self.grid.astar(start, goal_xy, free, self.grid.clearance())
         if wp is None:
             self.emit("path_failed", unit=unit, goal=list(map(float, goal_xy)))
@@ -278,21 +357,110 @@ class Mission:
         cmd = np.array([se2_compose(corr, w) for w in world_wp[1:]])
         self.emit("path", unit=unit, waypoints=world_wp.tolist(), length_m=path_length(wp))
         ack = self.call(m.MoveBase(unit_id=unit, waypoints=cmd))
+        self.est[unit] = se2_compose(se2_inv(corr), self.odo[unit])
+        self.last_path[unit] = (self.clock[unit], np.asarray(world_wp)[:, :2])
         if not ack.ok or any(s.kind in ("bump", "blocked") for s in ack.safety):
-            # we stopped somewhere along the path: odometry delta is our best guess until the next resection
-            self.est[unit] = se2_compose(se2_inv(corr), self.odo[unit])
             k = self.grid.ij(np.asarray(goal_xy)[None])[0]
             self.grid.dynamic[max(k[0] - 3, 0):k[0] + 4, max(k[1] - 3, 0):k[1] + 4] = True
             return False
-        self.est[unit] = se2_compose(se2_inv(corr), self.odo[unit])
         if self.soc.get(unit, 1.0) < float(self.cfg.get("battery_dock_soc", 0.15)):
             self.call(m.Dock(unit_id=unit))
+            self.est[unit] = self.odo[unit].copy()
         return True
 
-    # ------------------------------------------------------------------ NBV
-    def candidates(self, unit: str) -> list[nbv.Candidate]:
+    def other_rovers_mask(self, unit: str, radius: float = 1.3) -> np.ndarray:
+        """Grid cells this rover must stay out of because of the other rovers: where each one
+        stands, the corridor of its last drive if it may still be on it at this rover's clock,
+        and where it is heading next."""
+        g = self.grid
+        pts = []
+        for other, kind in self.kind.items():
+            if other == unit or kind != "rover":
+                continue
+            pts.append(np.asarray(self.est[other][:2], float)[None])
+            lp = self.last_path.get(other)
+            if lp is not None and lp[0] > self.clock[unit]:
+                w = lp[1]
+                seg = [w[i] + np.linspace(0, 1, max(2, int(np.linalg.norm(w[i + 1] - w[i]) / 0.3) + 1))[:, None]
+                       * (w[i + 1] - w[i]) for i in range(len(w) - 1)]
+                if seg:
+                    pts.append(np.vstack(seg))
+            for cand in self.queue.get(other, [])[:1]:
+                pts.append(np.asarray(cand.xyz[:2], float)[None])
+        mask = np.zeros(g.static.shape, bool)
+        if not pts:
+            return mask
+        from scipy.ndimage import binary_dilation
+
+        k = g.ij(np.vstack(pts))
+        mask[k[:, 0], k[:, 1]] = True
+        n = int(np.ceil(radius / g.res))
+        yy, xx = np.ogrid[-n:n + 1, -n:n + 1]
+        return binary_dilation(mask, structure=(xx * xx + yy * yy) <= n * n)
+
+    # ------------------------------------------------------------------ motion: crane
+    def height_map(self):
+        """Max measured height per 1 m floor cell, dilated by 2 m (what the crane head must clear)."""
+        from scipy.ndimage import maximum_filter
+
+        nx, ny = int(FLOOR_X[1] - FLOOR_X[0]), int(FLOOR_Y[1] - FLOOR_Y[0])
+        hm = np.zeros((nx, ny))
+        pts = self.surfels.occupancy_points()
+        if len(pts):
+            i = np.clip((pts[:, 0] - FLOOR_X[0]).astype(int), 0, nx - 1)
+            j = np.clip((pts[:, 1] - FLOOR_Y[0]).astype(int), 0, ny - 1)
+            np.maximum.at(hm, (i, j), pts[:, 2] + self.surfels.voxel)
+        return maximum_filter(hm, size=5)
+
+    @staticmethod
+    def _hm_at(hm: np.ndarray, xy: np.ndarray) -> np.ndarray:
+        xy = np.atleast_2d(xy)
+        i = np.clip((xy[:, 0] - FLOOR_X[0]).astype(int), 0, hm.shape[0] - 1)
+        j = np.clip((xy[:, 1] - FLOOR_Y[0]).astype(int), 0, hm.shape[1] - 1)
+        return hm[i, j]
+
+    def crane_go(self, unit: str, target) -> bool:
+        cur = np.asarray(self.est[unit], float)
+        tgt = np.asarray(target, float)
+        hm = self.height_map()
+        n = max(2, int(np.hypot(*(tgt[:2] - cur[:2])) / 0.5) + 1)
+        seg = cur[None, :2] + np.linspace(0, 1, n)[:, None] * (tgt[:2] - cur[:2])[None]
+        top = float(self._hm_at(hm, seg).max())
+        z_travel = min(max(cur[2], tgt[2], top + CRANE_CLEARANCE_M + 0.5), CRANE_MAX_Z)
+        legs = []
+        if z_travel > cur[2] + 0.02:
+            legs.append((cur[0], cur[1], z_travel))
+        if np.hypot(*(tgt[:2] - cur[:2])) > 0.02:
+            legs.append((tgt[0], tgt[1], z_travel))
+        if abs(tgt[2] - z_travel) > 0.02:
+            legs.append((tgt[0], tgt[1], tgt[2]))
+        self.emit("crane_path", unit=unit, legs=[list(map(float, cur))] + [list(map(float, g)) for g in legs])
+        for g in legs:
+            ack = self.call(m.MoveCrane(unit_id=unit, bridge_x=float(g[0]), trolley_y=float(g[1]), head_z=float(g[2])))
+            if not ack.ok or any(s.kind in ("bump", "blocked") for s in ack.safety):
+                self.log(f"[crane] move refused or stopped: {ack.message}")
+                return False
+        return True
+
+    def crane_travel_time(self, pos, cand) -> float:
+        hc = self.platform_cfg.get("platforms", self.platform_cfg).get("hangar_crane", {})
+        vx, vy, vz = hc.get("bridge_speed_mps", 0.5), hc.get("trolley_speed_mps", 0.33), hc.get("hoist_speed_mps", 0.08)
+        d = np.abs(np.asarray(cand.xyz, float) - np.asarray(pos, float))
+        return float(max(d[0] / vx, d[1] / vy) + d[2] / vz)
+
+    # ------------------------------------------------------------------ NBV candidates
+    def _need(self):
         c, nrm, area, frac, valid = self.surfels.arrays()
-        need = valid & (frac < 0.9)
+        done = float(self.cfg["sweep"].get("surfel_done_fraction", 0.85))
+        tries = int(self.cfg["sweep"].get("surfel_max_tries", 3))
+        return c, nrm, area, frac, valid, valid & (frac < done) & self.surfels.worth_trying(tries)
+
+    def _occlusion(self):
+        return nbv.OcclusionScene(self.map.mesh.vertices, self.map.mesh.faces, self.surfels.occupancy_points(),
+                                  self.surfels.voxel)
+
+    def rover_candidates(self, unit: str) -> list[nbv.Candidate]:
+        c, nrm, area, frac, valid, need = self._need()
         if not need.any():
             return []
         mast = float(self.mount[self.sensor_of[unit]][2, 3])
@@ -301,12 +469,12 @@ class Mission:
         pts = c[need]
         nh = nrm[need][:, :2]
         nlen = np.linalg.norm(nh, axis=1)
-        # seeds: surfels downsampled on a 2 m grid
         key = np.floor(pts[:, :2] / 2.0).astype(int)
         _, first = np.unique(key, axis=0, return_index=True)
         seeds = []
         for i in first:
             p = pts[i]
+            seeds.append(p[:2].copy())  # directly underneath / beside (works under wings and bellies)
             dirs = [nh[i] / nlen[i]] if nlen[i] > 0.3 else []
             dirs += [np.array([np.cos(a), np.sin(a)]) for a in np.linspace(0, 2 * np.pi, 6, endpoint=False)]
             for d in dirs:
@@ -316,142 +484,253 @@ class Mission:
         inside = (seeds[:, 0] > FLOOR_X[0] + 1) & (seeds[:, 0] < FLOOR_X[1] - 1) & \
                  (seeds[:, 1] > FLOOR_Y[0] + 1) & (seeds[:, 1] < FLOOR_Y[1] - 1)
         seeds = seeds[inside]
-        free = self.grid.free_mask(0.44 + float(sw.get("clearance_m", 0.35)))
+        free = self.grid.free_mask(0.44 + float(sw.get("clearance_m", 0.35))) & ~self.other_rovers_mask(unit, 1.6)
         k = self.grid.ij(seeds)
         seeds = seeds[free[k[:, 0], k[:, 1]]]
         if len(seeds) == 0:
             return []
-        # thin to 0.75 m
         key = np.floor(seeds / 0.75).astype(int)
         _, first = np.unique(key, axis=0, return_index=True)
         seeds = seeds[first]
         rng = np.random.default_rng(len(self.stations))
         if len(seeds) > 400:
             seeds = seeds[rng.choice(len(seeds), 400, replace=False)]
-        occ = nbv.OcclusionScene(self.map.mesh.vertices, self.map.mesh.faces, self.surfels.occupancy_points(),
-                                 self.surfels.voxel)
+        occ = self._occlusion()
         out = []
         for s in seeds:
             cand = nbv.Candidate(xyz=np.array([s[0], s[1], mast]), carrier="rover", base=(s[0], s[1], 0.0))
-            nbv.evaluate_candidate(cand, c, nrm, need, occ, self.s_target,
-                                   max_inc_deg=float(sw.get("max_incidence_deg", 70)))
+            nbv.evaluate_candidate(cand, c, nrm, need, occ, self.s_target, voxel=self.surfels.voxel,
+                                   max_inc_deg=float(sw.get("max_incidence_deg", 70)), finest_step=self.finest[unit])
             if len(cand.visible):
                 out.append(cand)
         return out
 
-    def station_windows(self, rec: StationRecord, max_inc_deg: float):
-        """Range-binned capture windows in the SENSOR frame for under-sampled surfels seen from here."""
+    def crane_candidates(self, unit: str) -> list[nbv.Candidate]:
+        c, nrm, area, frac, valid, need = self._need()
+        sel = need & ((nrm[:, 2] > 0.15) | (c[:, 2] > 3.0))
+        if not sel.any():
+            return []
+        sw = self.cfg["sweep"]
+        hm = self.height_map()
+        pts = c[sel]
+        cell = np.unique(np.floor(pts[:, :2] / 3.0).astype(int), axis=0)
+        base = (cell + 0.5) * 3.0
+        seeds = np.vstack([base + np.array(o) for o in ((0, 0), (2.5, 0), (-2.5, 0), (0, 2.5), (0, -2.5))])
+        ex, ey, ez = CRANE_ENVELOPE
+        seeds = seeds[(seeds[:, 0] > ex[0]) & (seeds[:, 0] < ex[1]) & (seeds[:, 1] > ey[0]) & (seeds[:, 1] < ey[1])]
+        rng = np.random.default_rng(1000 + len(self.stations))
+        if len(seeds) > 250:
+            seeds = seeds[rng.choice(len(seeds), 250, replace=False)]
+        tops = self._hm_at(hm, seeds)
+        occ = self._occlusion()
+        out = []
+        for s, top in zip(seeds, tops):
+            zs = {round(float(np.clip(top + dz, ez[0], ez[1])) * 2) / 2 for dz in (2.5, 5.0, 9.0)}
+            for z in sorted(zs):
+                if z < top + CRANE_CLEARANCE_M:
+                    continue
+                cand = nbv.Candidate(xyz=np.array([s[0], s[1], z]), carrier="crane", base=(s[0], s[1], z))
+                nbv.evaluate_candidate(cand, c, nrm, need, occ, self.s_target, voxel=self.surfels.voxel,
+                                       max_inc_deg=float(sw.get("max_incidence_deg", 70)),
+                                       finest_step=self.finest[unit])
+                if len(cand.visible):
+                    out.append(cand)
+        return out
+
+    def plan_batch(self, unit: str) -> list[nbv.Candidate]:
+        sw = self.cfg["sweep"]
+        kind = self.kind[unit]
+        cands = self.rover_candidates(unit) if kind == "rover" else self.crane_candidates(unit)
+        if not cands:
+            return []
         c, nrm, area, frac, valid = self.surfels.arrays()
-        need = valid & (frac < 0.9)
+        remaining = 1.0 - frac
+        for other, q in self.queue.items():  # surfels other units are already heading for
+            if other != unit:
+                for oc in q:
+                    remaining[oc.visible] *= (1.0 - np.clip(oc.weights, 0, 1))
+        overhead = float(sw.get("station_overhead_s", 45.0))
+        if kind == "rover":
+            batch = nbv.select_batch(cands, area, remaining, self.est[unit][:2], travel_speed=1.0,
+                                     max_batch=int(sw.get("batch", 6)), station_overhead_s=overhead,
+                                     min_gain_per_s=self.stop_gain() / 60.0)
+        else:
+            batch = nbv.select_batch(cands, area, remaining, self.est[unit], travel_speed=0.4,
+                                     max_batch=int(sw.get("batch", 6)), station_overhead_s=overhead,
+                                     travel_time=self.crane_travel_time, min_gain_per_s=self.stop_gain() / 60.0)
+        return nbv.order_route(batch, self.est[unit][:2])
+
+    def station_windows(self, rec: StationRecord, max_inc_deg: float):
+        """Capture windows (SENSOR frame) for the under-sampled surfels seen from this station:
+        a single azimuth sweep split into runs of constant step (see nbv.sweep_plan)."""
+        c, nrm, area, frac, valid, need = self._need()
+        finest = self.finest[rec.unit]
         T = np.asarray(rec.T_world_sensor)
         Ti = se3.inv(T)
         o = T[:3, 3]
         d = c - o
         r = np.linalg.norm(d, axis=1)
-        cosi = -np.einsum("ij,ij->i", d / r[:, None], nrm)
-        ok = need & (cosi > np.cos(np.radians(max_inc_deg))) & (r > 0.8) & (r < 30)
+        cosi = -np.einsum("ij,ij->i", d / np.maximum(r, 1e-9)[:, None], nrm)
+        reach = np.minimum(30.0, self.s_target * np.clip(cosi, 1e-3, 1) / finest)
+        ok = need & (cosi > np.cos(np.radians(max_inc_deg))) & (r > 0.8) & (r < reach)
         idx = np.nonzero(ok)[0]
         if len(idx) == 0:
             return []
-        occ = nbv.OcclusionScene(self.map.mesh.vertices, self.map.mesh.faces, self.surfels.occupancy_points(),
-                                 self.surfels.voxel)
-        vis = occ.visible(o, c[idx] + nrm[idx] * self.surfels.voxel * 0.95, stop_short=0.02)
+        vis = self._occlusion().visible(o, c[idx] + nrm[idx] * self.surfels.voxel * 0.95, stop_short=0.02)
         idx = idx[vis]
-        wins = []
-        for r0, r1 in ((0, 2), (2, 4), (4, 8), (8, 14), (14, 30)):
-            sel = idx[(r[idx] >= r0) & (r[idx] < r1)]
-            if len(sel) < 3:
-                continue
-            ps = se3.apply(Ti, c[sel])
-            w, _ = nbv.scan_window(np.zeros(3), ps, np.linalg.norm(ps, axis=1), cosi[sel], self.s_target,
-                                   self.surfels.voxel)
-            wins.append(w)
-        return wins
+        if len(idx) == 0:
+            return []
+        ps = se3.apply(Ti, c[idx])
+        rs = np.linalg.norm(ps, axis=1)
+        az = np.arctan2(ps[:, 1], ps[:, 0])
+        el = np.arcsin(np.clip(ps[:, 2] / rs, -1, 1))
+        self.surfels.mark_tried(idx)  # a patch that several stations fail to finish is given up on
+        need_step = self.s_target * np.clip(cosi[idx], 0.5, 1) / rs
+        pad = np.arctan(0.75 * self.surfels.voxel / rs)
+        return nbv.sweep_plan(az, el, rs, need_step, pad, finest)
 
-    def nbv_rounds(self, unit: str):
+    def _near_object(self, world: np.ndarray, sigma: np.ndarray) -> np.ndarray:
+        """Measured points that belong to the object model used for planning (never used for export)."""
+        lo, hi = np.asarray(self.roi["lo"]), np.asarray(self.roi["hi"])
+        inb = np.all((world >= lo) & (world <= hi), axis=1) & np.isfinite(sigma)
+        sub = np.nonzero(inb)[0]
+        if len(sub) == 0:
+            return inb
+        w = world[sub]
+        _, first, inv = np.unique(_pack(_vox_keys(w, 0.04)), return_index=True, return_inverse=True)
+        far = (self.map.distance(w[first]) > 0.03)[inv.ravel()]
+        inb[sub[~far]] = False
+        return inb
+
+    # ------------------------------------------------------------------ station work
+    def detail_station(self, unit: str, cand: nbv.Candidate) -> bool:
         sw = self.cfg["sweep"]
-        stop_gain = float(sw.get("stop_gain_per_min_m2", 0.05))
-        patience = int(sw.get("stop_rounds", 3))
-        budget_s = float(os.environ.get("HANGAR_MISSION_BUDGET_S") or self.cfg.get("mission_budget_s", 4 * 3600))
-        flat = 0
-        rnd = 0
-        while self.mission_time < budget_s and flat < patience:
-            rnd += 1
-            cands = self.candidates(unit)
-            if not cands:
-                self.log("[nbv] no candidates left")
-                break
-            c, nrm, area, frac, valid = self.surfels.arrays()
-            batch = nbv.select_batch(cands, area, 1.0 - frac, self.est[unit][:2], travel_speed=1.0,
-                                     max_batch=int(sw.get("batch", 6)))
-            if not batch:
-                break
-            route = nbv.order_route(batch, self.est[unit][:2])
-            est0 = self.surfels.estimated_coverage()["estimated_well_sampled_m2"]
-            t0 = self.mission_time
-            self.emit("nbv_round", round=rnd, candidates=len(cands),
-                      batch=[list(map(float, b.xyz)) for b in route])
-            for cand in route:
-                if self.mission_time >= budget_s:
-                    break
-                if not self.drive(unit, np.asarray(cand.xyz[:2])):
+        if self.kind[unit] == "rover":
+            if not self.drive(unit, np.asarray(cand.xyz[:2])):
+                return False
+        elif not self.crane_go(unit, cand.base):
+            return False
+        ok, rec = self.localize(unit)
+        if not ok:
+            return False
+        sig_max = float(self.cfg["export"].get("max_predicted_sigma_m", 0.0025)) * 0.6
+        n_pts = 0
+        for w in self.station_windows(rec, float(sw.get("max_incidence_deg", 70))):
+            for _pb, world, sigma in self.capture_all(rec, w, "detail"):
+                n_pts += len(world)
+                keep = self._near_object(world, sigma)
+                self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3],
+                                        sigma=sigma[keep], sigma_max=sig_max)
+                if self.kind[unit] == "rover":
+                    self.grid.mark_points(world[keep], z_max=2.1)
+                self.update_maps(rec, world, sigma)
+        self.log(f"[station] {unit} #{len(self.stations)} t={self.clock[unit] / 60:.1f} min, {n_pts / 1e6:.1f} M pts, "
+                 f"sigma_pos {rec.sigma_pos_m * 1e3:.2f} mm")
+        return True
+
+    # ------------------------------------------------------------------ per-unit behaviour
+    def proc(self, unit: str):
+        """Generator: one unit's behaviour. Yields after every station so the scheduler can interleave units."""
+        kind = self.kind[unit]
+        d = self.cfg["discovery"]
+        step = float(d.get("coarse_step_rad", 0.0012))
+        ok, rec = self.localize(unit)
+        if ok:
+            self.discovery_scan(rec, step)
+        yield
+        if kind == "rover":
+            # the fleet shares one tour of wall-side viewpoints; with several rovers the scans
+            # from their docks usually establish the region of interest on their own
+            want = int(d.get("max_stations", 5))
+            while self.tour and self.discovery_stations < want and not (
+                    self.discovery_stations >= 3 and self.roi.get("persistent", False)):
+                here = self.est[unit][:2]
+                self.tour.sort(key=lambda p: np.hypot(p[0] - here[0], p[1] - here[1]))
+                goal = np.array(self.tour.pop(0), float)
+                if not self.drive(unit, goal):
                     continue
                 ok, rec = self.localize(unit)
-                if not ok:
-                    continue
-                for w in self.station_windows(rec, float(sw.get("max_incidence_deg", 70))):
-                    for _pb, world, sigma in self.capture_all(rec, w, "detail"):
-                        keep     = self._near_object(world)
-                        self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3],
-                                                sigma=sigma[keep], sigma_max=float(self.cfg["export"].get(
-                                                    "max_predicted_sigma_m", 0.0025)) * 0.6)
-                        self.grid.mark_points(world[keep], z_max=2.1)
-                        self.grid.mark_observed_rays(np.asarray(rec.T_world_sensor)[:2, 3], world[np.isfinite(sigma)])
+                if ok:
+                    self.discovery_scan(rec, step)
+                yield
+        else:
+            lo, hi = np.asarray(self.roi["lo"], float), np.asarray(self.roi["hi"], float)
+            if self.roi.get("n_clusters", 0) == 0:
+                lo, hi = np.array([-20.0, -18.0, 0.0]), np.array([20.0, 18.0, 0.0])
+            ctr, ext = 0.5 * (lo + hi), hi - lo
+            ax = np.array([1.0, 0.0]) if ext[0] >= ext[1] else np.array([0.0, 1.0])
+            for f in (0.3, -0.3) if max(ext[0], ext[1]) > 8.0 else (0.0,):
+                p = ctr[:2] + ax * f * max(ext[0], ext[1])
+                (x0, x1), (y0, y1) = CRANE_ENVELOPE[0], CRANE_ENVELOPE[1]
+                p = np.clip(p, [x0, y0], [x1, y1])
+                if self.crane_go(unit, (p[0], p[1], CRANE_MAX_Z)):
+                    ok, rec = self.localize(unit)
+                    if ok:
+                        self.discovery_scan(rec, step)
+                yield
+        # ---- next-best-view rounds
+        sw = self.cfg["sweep"]
+        patience = int(sw.get("stop_rounds", 3))
+        flat = rnd = 0
+        while self.clock[unit] < self.budget_s and flat < patience:
+            if self.roi.get("n_clusters", 0) == 0:
+                self.log(f"[nbv] {unit}: nothing found in the hangar")
+                break
+            rnd += 1
+            self.queue[unit] = self.plan_batch(unit)
+            if not self.queue[unit]:
+                self.log(f"[nbv] {unit}: no view left that is worth its time")
+                break
+            self.emit("nbv_round", unit=unit, round=rnd, batch=[list(map(float, b.xyz)) for b in self.queue[unit]])
+            while self.queue[unit] and self.clock[unit] < self.budget_s and flat < patience:
+                cand = self.queue[unit].pop(0)
+                est0 = self.surfels.estimated_coverage()["estimated_well_sampled_m2"]
+                t0 = self.clock[unit]
+                self.detail_station(unit, cand)
+                est1 = self.surfels.estimated_coverage()
+                gain_rate = (est1["estimated_well_sampled_m2"] - est0) / max((self.clock[unit] - t0) / 60.0, 1e-6)
+                flat = flat + 1 if gain_rate < self.stop_gain() else 0
+                self.emit("coverage_estimate", unit=unit, round=rnd, gain_m2_per_min=gain_rate, **est1)
+                yield
             est1 = self.surfels.estimated_coverage()
-            gain_rate = (est1["estimated_well_sampled_m2"] - est0) / max((self.mission_time - t0) / 60.0, 1e-6)
-            self.log(f"[nbv] round {rnd}: est. well-sampled {est1['estimated_well_sampled_m2']:.1f} m2 "
-                     f"({100 * est1['estimated_fraction']:.1f}% estimated), {gain_rate:.3f} m2/min, "
-                     f"t={self.mission_time / 60:.1f} min")
-            self.emit("coverage_estimate", round=rnd, gain_m2_per_min=gain_rate, **est1)
-            flat = flat + 1 if gain_rate < stop_gain else 0
+            self.log(f"[nbv] {unit} round {rnd}: est. well-sampled {est1['estimated_well_sampled_m2']:.1f} m2 "
+                     f"({100 * est1['estimated_fraction']:.1f}% estimated), t={self.clock[unit] / 60:.1f} min")
+        self.queue[unit] = []
 
-    def _near_object(self, world: np.ndarray) -> np.ndarray:
-        """Points inside the ROI box and away from the hangar structure (planning only, never export)."""
-        lo, hi = np.asarray(self.roi["lo"]), np.asarray(self.roi["hi"])
-        inb = np.all((world >= lo) & (world <= hi), axis=1)
-        if inb.any():
-            sub = np.nonzero(inb)[0]
-            far = self.map.distance(world[sub]) > 0.05
-            inb[sub[~far]] = False
-        return inb
+    def stop_gain(self) -> float:
+        """Smallest estimated gain (m2 of newly well-sampled surface per mission-minute) worth a station."""
+        sw = self.cfg["sweep"]
+        total = float(self.surfels.estimated_coverage().get("estimated_area_m2", 0.0))
+        return max(float(sw.get("stop_gain_per_min_m2", 0.02)), float(sw.get("stop_gain_frac_per_min", 0.001)) * total)
 
     # ------------------------------------------------------------------ run
     def run(self):
         self.hello()
-        unit = self.rovers[0].unit_id
-        ok, rec = self.localize(unit)
-        if ok:
-            self.discovery_scan(rec, float(self.cfg["discovery"].get("coarse_step_rad", 0.0012)))
-        self.update_roi()
-        self.discovery_tour(unit)
-        roi = self.update_roi()
-        self.log(f"[roi] {roi.get('lo')} .. {roi.get('hi')}, persistent={roi.get('persistent')}")
-        if roi.get("n_clusters", 0) > 0:
-            self.nbv_rounds(unit)
+        procs = {u.unit_id: self.proc(u.unit_id) for u in self.fleet.units if u.sensor_ids}
+        while procs:
+            unit = min(procs, key=lambda k: self.clock[k])
+            try:
+                next(procs[unit])
+            except StopIteration:
+                del procs[unit]
         self.finish()
 
     def finish(self):
         from controller.fusion.export import export
 
-        sim_mission_time = self.mission_time
+        sim_mission_time = max([self.mission_time, *self.clock.values()])
         t_exp = time.time()
         stats = export(self.store, self.out, self.cfg, hangar=self.map, roi=self.roi_result)
         est = self.surfels.estimated_coverage()
         report = {
             "mission_time_s": sim_mission_time,
+            "unit_time_s": dict(self.clock),
             "controller_wall_clock_s": time.time() - self.wall0,
             "export_wall_clock_s": time.time() - t_exp,
             "stations": len(self.stations),
+            "points_received": self.points_received,
+            "points_stored": self.points_stored,
+            "sensors_used": [f"{sid}: {u.product} ({u.unit_id})" for u in self.fleet.units for sid in u.sensor_ids],
             "captures": sum(len(s.captures) for s in self.stations),
             "resection": {
                 "median_sigma_pos_mm": 1e3 * float(np.median([s.sigma_pos_m for s in self.stations]))
@@ -461,11 +740,11 @@ class Mission:
             "estimated_coverage": est,
             "safety_events": self.safety,
             "export": stats,
-            "roi": {k: (list(map(float, v)) if hasattr(v, "__len__") else v)
-                    for k, v in getattr(self, "roi", {}).items() if k in ("lo", "hi", "n_clusters", "persistent")},
+            "roi": {k: self.roi.get(k) for k in ("lo", "hi", "n_clusters", "persistent")},
         }
         (self.out / "controller_report.json").write_text(json.dumps(report, indent=1, default=_jsonable))
-        (self.out / "stations.json").write_text(json.dumps([s.__dict__ for s in self.stations], default=_jsonable))
+        recs = [{k: v for k, v in s.__dict__.items() if k != "pose"} for s in self.stations]
+        (self.out / "stations.json").write_text(json.dumps(recs, default=_jsonable))
         self.emit("finish", mission_time_s=sim_mission_time)
         self.plan_f.close()
         self.c.call(m.Finish(reason="done"))
