@@ -207,7 +207,8 @@ class Mission:
         res = localize_station(ts, self.survey, range_offset_prior_m=prior)
         if ids and (not res.ok or len(res.used) < int(loc.get("aimed_min_used", 12))
                     or res.sigma_pos > float(loc.get("aimed_max_sigma_pos_m", 0.0006))):
-            self.emit("resection_retry", unit=unit, aimed=len(ids), seen=len(ts.observations))
+            self.emit("resection_retry", unit=unit, aimed=len(ids), seen=len(ts.observations),
+                      used=len(res.used), ok=bool(res.ok), sigma_pos_m=float(res.sigma_pos) if res.ok else None)
             ts = self.call(m.ScanTargets(sensor_id=sensor))  # fall back to the full search
             res = localize_station(ts, self.survey, range_offset_prior_m=prior)
         if not res.ok:

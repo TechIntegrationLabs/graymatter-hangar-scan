@@ -1,0 +1,154 @@
+# Hangar Scan: self-localizing laser scanners on rovers and the hangar crane
+
+Entry for the GrayMatter Robotics Hangar Scan Challenge. Candidate: Will Welsh. Unique ID: F6RMWX.
+
+An unknown object is placed somewhere in the hangar. A fleet of small rovers, each carrying a
+terrestrial laser scanner, plus one scanner hung from the hangar's existing overhead crane, finds
+the object, scans it from as many stations as it needs, and writes one stitched point cloud.
+
+The idea in one line: **track the sensor, not the robot.** Passive survey spheres on the walls are
+measured once. At every stop the scanner measures those spheres itself and solves its own pose, so
+wheel odometry and crane encoders never position a single output point.
+
+<!-- RESULTS:BEGIN -->
+Results are filled in from stored run artifacts by `python -m benchmarks.run_suite`. See
+`docs/STATUS.md` for the latest measured numbers.
+<!-- RESULTS:END -->
+
+## Run it
+
+One command. It starts the simulator and the controller as separate processes, then the
+evaluator and the provenance audit after the controller has exited.
+
+```bash
+# Linux / macOS / Git Bash
+python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+./scan.sh path/to/object.stl --out demo --seed 1
+```
+
+```powershell
+# Windows PowerShell
+./scan.ps1 path\to\object.stl --out demo --seed 1
+```
+
+```bash
+# Docker (canonical runtime)
+docker build -f infra/Dockerfile -t hangar-scan .
+docker run --rm -v "$PWD/objects:/objects:ro" -v "$PWD/runs:/runs" hangar-scan /objects/part.stl --out demo
+```
+
+Outputs land in `runs/demo/` (or `$HANGAR_RUNS_DIR/demo/`):
+
+| File | What it is |
+|---|---|
+| `controller/object.ply` | The stitched point cloud (binary PLY, metres, hangar frame) |
+| `report.json` | Mission time (simulated), wall-clock time, sensors used, collisions, estimated and true coverage, audit result |
+| `eval/metrics.json` | Coverage at 1, 2, 3, 5, 10 and 100 mm, RMS, percentiles, duplicates, density, per-region table |
+| `audit/audit.json` | Provenance audit: every PLY row recomputed from a signed measurement packet |
+| `replay.json` | Timeline for the viewer |
+| `sim/collisions.jsonl` | Every collision with time, unit, parts and position |
+
+Fleet size is set in `config/fleet.yaml`, or per run with `--rovers N --crane 0|1`.
+
+### Viewer and upload service
+
+```bash
+cd web && npm ci && npm run build && cd ..
+python -m uvicorn api.app:app --port 8000
+```
+
+Open `http://localhost:8000`. Upload an STL, the job runs in the background, and the page offers
+the replay (robots, scanner heads, paths, scan wedges, survey spheres, collisions, fast-forward
+from 25x to 500x), the report and the PLY download.
+
+## How it works
+
+1. **Discovery.** Each unit takes a coarse scan and compares it with what the empty hangar should
+   look like from that pose. Returns that stand in front of the known hangar, and persist across
+   views, mark the object. Nothing about the object is given to the controller.
+2. **Localization.** At every station the scanner measures the centres of surveyed spheres and
+   solves its pose (weighted closed form, then Gauss-Newton on SE(3) with outlier rejection and a
+   covariance). The same solve estimates the scanner's range constant for that setup and removes it.
+3. **Planning.** The controller keeps a surface model made only of its own points: 15 cm patches,
+   each with a bitmap of 2.5 mm cells. Candidate stations are scored by how many missing cells they
+   would fill per second, including travel. Rovers and the crane share one mission clock.
+4. **Capture.** Stop, settle, scan. One azimuth sweep per station, with the angular step and the
+   elevation window chosen per direction, so each surface is sampled once at the pitch it needs.
+5. **Merge.** No cloud-to-cloud registration is needed, because every station is already in the
+   surveyed hangar frame. Points are filtered by predicted error, incidence and distance to the
+   building, then thinned to one best measurement per 1.5 mm cell. No meshing, no averaging, no
+   synthetic points.
+6. **Evaluation and audit.** After the controller exits, the evaluator compares the PLY with the
+   object file, and the audit recomputes every output row from the simulator's signed packets and
+   the controller's logged poses.
+
+More detail: `docs/writeup.md` (also appended to the BOM PDF) and `docs/INTERFACES.md`.
+
+## Hardware
+
+| Role | Product | Count |
+|---|---|---|
+| Scanner on each rover | Leica RTC500 terrestrial laser scanner | one per rover |
+| Rover | AgileX Ranger Mini 3.0 (four-wheel independent steering) | see `config/fleet.yaml` |
+| Overhead scanner | Leica RTC700, hung inverted below the crane hook | 1 |
+| Carrier for it | The hangar's existing overhead crane, with an automation retrofit | existing |
+| Reference | 199 passive survey spheres on wall standoffs, surveyed once | not sensors |
+
+Datasheet values, tolerances and source links are in `config/sensors.yaml` and
+`config/platforms.yaml`. Prices, sources and the cost justification for each premium item are in
+the BOM: `python -m bom.build_bom --out dist/BOM_F6RMWX.pdf`.
+
+## What keeps it honest
+
+- **Process boundary.** The simulator and the controller are separate processes that exchange
+  typed messages (`contracts/`). The controller's environment never contains the object path.
+- **Import boundary.** `controller/` cannot import `sim/`, `eval/` or `audit/`. `lint-imports`
+  enforces it, and so does a test.
+- **No ground truth on the wire.** The message codec refuses field names that could carry poses,
+  normals, face ids or coverage. A test moves the object inside the simulator and checks that the
+  controller's station poses do not move with it.
+- **Provenance.** Every measurement packet is signed (HMAC) and hash-chained by the simulator.
+  The audit fails a run if any output point does not match a signed packet under the logged pose
+  and logged range constant.
+- **Realistic sensors.** Random noise is the datasheet value times 1.5. Each setup has its own
+  range offset (1.2 mm + 10 ppm), mixed pixels at edges, dropout at grazing angles, settle time,
+  scan time from the mirror rate, and battery drain.
+- **Collisions.** Rover body, mast, scanner and crane head are checked against the hangar, the
+  object and each other. Every contact is logged and drawn in the viewer.
+
+Run the checks:
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && lint-imports && pytest -q -m "not slow"
+```
+
+## Layout
+
+```
+contracts/   message types, codec, signing (the only thing sim and controller share)
+common/      SE(3) maths, PLY I/O, hangar map (reads public/hangar.stl only)
+sim/         ground-truth side: world, scanners, rovers, crane, collisions, clock
+controller/  discovery, localization, planning, fusion, export (never sees the object file)
+eval/        coverage and accuracy against the object file, after the run
+audit/       provenance audit, after the run
+runner/      one-command orchestration
+api/  web/   upload service and 3D replay viewer
+bom/         BOM line items and PDF builder
+benchmarks/  procedural test objects and suite runner
+config/      sensors, platforms, fleet, mission, survey targets
+tests/       unit, property and compliance tests
+```
+
+## Limits
+
+- The underside of an object resting on the floor cannot be seen. The report gives coverage over
+  the observable surface next to total coverage.
+- Crane speeds and sway behaviour are assumptions, labelled as such in `config/platforms.yaml`.
+- The Leica scanner model in the viewer is built from datasheet dimensions (no public CAD).
+- Times in reports are simulated mission time. Wall-clock time is reported separately.
+
+## Use of AI tools
+
+See `AI_USE.md`. Third-party code and assets: `THIRD_PARTY_NOTICES.md`.
