@@ -13,7 +13,7 @@ export interface Track {
 
 export interface UnitInfo {
   id: string;
-  kind: string; // rover | crane | other
+  kind: string; // rover | crane | fixed | other
   product?: string;
   sensors: string[];
   color: string; // blue / cyan / green / amber family, one per unit
@@ -23,6 +23,12 @@ export interface UnitInfo {
 /** Colour family for units: sky, cyan, green, teal (rovers) and mint (crane). Never purple; amber is kept for warnings. */
 export const ROVER_COLORS = ["#38bdf8", "#4ade80", "#22d3ee", "#60a5fa", "#2dd4bf", "#a3e635", "#93c5fd", "#86efac", "#67e8f9", "#5eead4"];
 export const CRANE_COLORS = ["#5fd4b4", "#9be8d2", "#5eead4"];
+/** Fixed scanners on the catwalks: blue and green family, never purple. */
+export const FIXED_COLORS = ["#0ea5e9", "#10b981", "#06b6d4", "#65a30d", "#0284c7", "#059669"];
+/** Height of the scanner's optical centre above the catwalk deck (config/platforms.yaml, installed). */
+export const FIXED_POST_HEIGHT = 1.5;
+/** Units whose track z is the scanner's optical centre (crane hook, catwalk post), not a floor level. */
+export const poseIsSensorHeight = (kind?: string) => kind === "crane" || kind === "fixed";
 
 export interface PlannedPath {
   unit: string;
@@ -306,11 +312,13 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
   }
   if (Object.keys(tracks).length === 0) notes.push("No pose events in timeline: robots are not animated.");
 
-  // assign colours: rovers cycle through the blue/cyan/green family, the crane is amber
+  // assign colours: rovers cycle through the blue/cyan/green family, the crane is amber, catwalk posts blue/green
   {
-    let ri = 0, ci = 0;
+    let ri = 0, ci = 0, fi = 0;
     for (const u of unitMap.values()) {
-      u.color = u.kind === "crane" ? CRANE_COLORS[ci++ % CRANE_COLORS.length] : ROVER_COLORS[ri++ % ROVER_COLORS.length];
+      u.color = u.kind === "crane" ? CRANE_COLORS[ci++ % CRANE_COLORS.length]
+        : u.kind === "fixed" ? FIXED_COLORS[fi++ % FIXED_COLORS.length]
+        : ROVER_COLORS[ri++ % ROVER_COLORS.length];
     }
   }
 

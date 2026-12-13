@@ -22,10 +22,7 @@ from bom.build_bom import ITEMS_PATH, ROOT, count_spheres, eval_qty
 MANIFEST = ROOT / "docs" / "rationale" / "runs.yaml"
 RESULTS = ROOT / "docs" / "rationale" / "results.json"
 
-CATWALK_NOTE = (
-    "A catwalk unit is priced as one Leica RTC500 only. bom/items.yaml has no catwalk mount item, "
-    "so mount and cabling cost is not included."
-)
+CATWALK_NOTE = "A catwalk unit is one Leica RTC500 plus a mount line from bom/items.yaml (mount price is an estimate)."
 SHARED_NOTE = "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network)."
 
 
@@ -41,22 +38,15 @@ def fleet_cost(fleet: dict, items_path: Path = ITEMS_PATH, root: Path = ROOT) ->
     crane = int(fleet.get("crane", 0))
     heads = int(fleet.get("crane_heads", 0))
     catwalk = int(fleet.get("catwalk", 0))
-    names = {"rovers": rovers, "crane": crane, "spheres": count_spheres(root), "crane_heads": crane * heads}
+    names = {"rovers": rovers, "crane": crane, "spheres": count_spheres(root), "crane_heads": crane * heads,
+             "catwalk": catwalk}
     raw = yaml.safe_load(items_path.read_text(encoding="utf-8"))["items"]
     total = 0.0
     sensors = 0
-    rtc500 = None
     for r in raw:
         qty = eval_qty(r["qty"], names)
         total += qty * float(r["unit_price"])
         sensors += qty * int(r.get("sensors", 0))
-        if r["id"] == "rtc500":
-            rtc500 = float(r["unit_price"])
-    if catwalk:
-        if rtc500 is None:
-            raise ValueError("bom/items.yaml has no rtc500 item to price catwalk units")
-        total += catwalk * rtc500
-        sensors += catwalk
     return {"cost_usd": round(total, 2), "sensors": sensors, "cost_note": CATWALK_NOTE if catwalk else SHARED_NOTE}
 
 

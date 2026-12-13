@@ -135,3 +135,15 @@ def test_pdf_without_runs_points_to_readme(tmp_path):
 def test_dash_check_rejects():
     with pytest.raises(ValueError):
         bb.check_text("a — b")
+
+
+def test_catwalk_units_add_scanners_and_posts(tmp_path, ctx):
+    assert "catwalk_mount" not in {i.id for i in ctx.items}  # default fleet: BOM unchanged
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "fleet.yaml").write_text("rovers: 1\ncrane: 0\ncatwalk: 2\n", encoding="utf-8")
+    (tmp_path / "config" / "survey_targets.yaml").write_text("targets:\n- {id: a, xyz: [0, 0, 0]}\n", encoding="utf-8")
+    c = bb.load_items(root=tmp_path)
+    by_id = {i.id: i for i in c.items}
+    assert by_id["rtc500"].qty == 3 and by_id["catwalk_mount"].qty == 2
+    assert by_id["geb_spare"].qty == 2  # catwalk scanners are mains powered: no spare batteries
+    assert bb.sensor_count(c.items) == 3

@@ -6,7 +6,7 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { ASSET_BASE } from "./assets";
-import { CRANE_HEAD_SPACING, fmtClock, sampleTrack, type Num3, type Run, type Sample, type Track } from "./model";
+import { CRANE_HEAD_SPACING, fmtClock, poseIsSensorHeight, sampleTrack, type Num3, type Run, type Sample, type Track } from "./model";
 import { HANGAR_PLANES, planesChanged } from "./clip";
 import { cloudMaterial, updateCloudMaterial } from "./cloudMaterial";
 import { cloudBounds, pointSpacing } from "./frame";
@@ -418,7 +418,7 @@ export function Stations({ run }: { run: Run }) {
     <>
       {run.stations.map((s, i) => {
         const color = unitColor(run, s.unit);
-        const crane = run.units.find((u) => u.id === s.unit)?.kind === "crane";
+        const crane = poseIsSensorHeight(run.units.find((u) => u.id === s.unit)?.kind);
         const h = crane ? s.height : 0;
         return (
           <group key={i} ref={(g) => void (refs.current[i] = g)} position={[s.pos[0], s.pos[1], 0.05]}>
@@ -600,9 +600,9 @@ export function TargetScans({ run }: { run: Run }) {
       }
       const sc = run.targetScans[idx];
       sampleTrack(tr, sc.t0, tmp);
-      // sensor height: crane pose is the optical centre, a rover scanner sits 1.6 m above its floor pose
+      // sensor height: crane and catwalk poses are the optical centre, a rover scanner sits 1.6 m above its floor pose
       let sx = tmp.x, sy = tmp.y;
-      const sz = info?.kind === "crane" ? tmp.z : tmp.z + (info?.mastZ ?? 1.6);
+      const sz = poseIsSensorHeight(info?.kind) ? tmp.z : tmp.z + (info?.mastZ ?? 1.6);
       if (info?.kind === "crane" && info.sensors.length > 1) {
         // a multi-head crane track is the hook: offset to this sensor's head along the carrier's local Y
         const hi = info.sensors.indexOf(sc.sensor);
@@ -713,7 +713,7 @@ export function UnitLabels({ run }: { run: Run }) {
       if (!tr || !g) continue;
       sampleTrack(tr, clock.t, tmp);
       // the crane label rides above its hook block, rovers label above the scanner
-      g.position.set(tmp.x, tmp.y, u.kind === "crane" ? tmp.z + 2.6 : tmp.z + 2.2);
+      g.position.set(tmp.x, tmp.y, u.kind === "crane" ? tmp.z + 2.6 : u.kind === "fixed" ? tmp.z + 1.2 : tmp.z + 2.2);
     }
   });
   return (

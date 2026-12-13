@@ -1,6 +1,7 @@
 """Run orchestrator: sim + controller + evaluator + auditor, then merge report.json / replay.json.
 
-    python -m runner.scan <object.stl> --out <run_dir> [--seed 0] [--rovers N] [--crane 0|1] [--no-eval]
+    python -m runner.scan <object.stl> --out <run_dir> [--seed 0] [--rovers N] [--crane 0|1]
+                          [--catwalk 0..6] [--no-eval]
                           [--sim-module M] [--ctrl-module M]
 
 Only this process, the simulator, the evaluator and the auditor ever see the object path. The
@@ -232,7 +233,7 @@ def _decimate(events: list[dict], cap: int) -> list[dict]:
 
 def _fleet_defaults(repo_root: Path = REPO_ROOT) -> dict:
     """Fleet size from config/fleet.yaml (falls back to one rover, no crane)."""
-    out = {"rovers": 1, "crane": 0, "crane_heads": 1}
+    out = {"rovers": 1, "crane": 0, "crane_heads": 1, "catwalk": 0}
     try:
         import yaml
 
@@ -367,6 +368,8 @@ def run(args) -> int:
         str(args.crane),
         "--crane-heads",
         str(args.crane_heads),
+        "--catwalk",
+        str(args.catwalk),
     ]
     ctl_cmd = [py, "-m", args.ctrl_module, "--endpoint", endpoint, "--out", str(run_dir / "controller")]
     base_env = dict(os.environ, PYTHONUNBUFFERED="1")
@@ -481,6 +484,9 @@ def main(argv=None) -> int:
     ap.add_argument("--crane", type=int, default=fleet["crane"], help="default from config/fleet.yaml")
     ap.add_argument("--crane-heads", type=int, default=fleet["crane_heads"],
                     help="scanners under the crane hook; default from config/fleet.yaml")
+    ap.add_argument("--catwalk", type=int, default=fleet["catwalk"], choices=range(0, 7), metavar="0..6",
+                    help="fixed scanners on posts on the hangar catwalks (config/platforms.yaml, installed); "
+                         "default from config/fleet.yaml")
     ap.add_argument("--no-eval", action="store_true")
     ap.add_argument("--quality", choices=["full", "fast"], default="full",
                     help="full = 3 mm scan (default); fast = coarse preview, see config/mission.yaml profiles")

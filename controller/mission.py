@@ -234,8 +234,10 @@ class Mission:
     # ------------------------------------------------------------------ station
     def localize(self, unit: str, sensor: str | None = None) -> tuple[bool, StationRecord | None]:
         sensor = sensor or self.sensor_of[unit]
-        ids = self.pick_targets(unit)
         loc = self.cfg.get("localization", {})
+        if str(loc.get("pose_source", "resection")) == "odometry":
+            return self.localize_odometry(unit, sensor)
+        ids = self.pick_targets(unit)
         prior = loc.get("range_offset_prior_m", 0.0012) if bool(loc.get("estimate_range_offset", True)) else None
         ts = self.call(m.ScanTargets(sensor_id=sensor, target_ids=ids))
         res = localize_station(ts, self.survey, range_offset_prior_m=prior)
@@ -261,6 +263,34 @@ class Mission:
         self.emit("station", unit=unit, sensor=sensor, T=rec.T_world_sensor, sigma_pos_m=rec.sigma_pos_m,
                   sigma_rot_rad=rec.sigma_rot_rad, targets=rec.targets_used, rms_m=rec.rms_m,
                   range_offset_m=res.range_offset, sigma_range_offset_m=res.sigma_range_offset)
+        return True, rec
+
+    def localize_odometry(self, unit: str, sensor: str) -> tuple[bool, StationRecord | None]:
+        """Comparison mode (localization.pose_source: odometry): what a naive system would do.
+
+        The station pose is the unit's own dead-reckoning (rover odometry, crane encoders) composed
+        with the nominal mount. No survey sphere is scanned and nothing is resected, so the drift
+        of the carrier goes straight into the points. The claimed sigmas are the fixed
+        `odometry_sigma_*` values (a naive system believes its pose), not a measured quality."""
+        loc = self.cfg.get("localization", {})
+        if self.kind[unit] == "rover":
+            o = np.asarray(self.odo[unit], float)
+            T_carrier = se3.from_xyz_rpy(o[0], o[1], 0.0, 0.0, 0.0, o[2])
+        else:
+            e = np.asarray(self.est[unit], float)
+            T_carrier = se3.from_xyz_rpy(e[0], e[1], e[2], 0.0, 0.0, 0.0)
+        T = T_carrier @ self.mount[sensor]
+        s_pos = float(loc.get("odometry_sigma_pos_m", 0.001))
+        s_rot = float(loc.get("odometry_sigma_rot_rad", 1e-4))
+        cov = np.diag([s_rot**2] * 3 + [s_pos**2] * 3)
+        res = StationPose(T, cov, True, [], 0.0, "odometry", sensor)
+        rec = StationRecord(unit=unit, sensor=sensor, t=self.clock[unit], T_world_sensor=T.tolist(),
+                            sigma_pos_m=res.sigma_pos, sigma_rot_rad=res.sigma_rot, targets_used=0, rms_m=0.0,
+                            pose=res)
+        self.stations.append(rec)
+        self.emit("station", unit=unit, sensor=sensor, T=rec.T_world_sensor, sigma_pos_m=rec.sigma_pos_m,
+                  sigma_rot_rad=rec.sigma_rot_rad, targets=0, rms_m=0.0, range_offset_m=0.0,
+                  sigma_range_offset_m=0.0, pose_source="odometry")
         return True, rec
 
     def pick_targets(self, unit: str) -> list[str]:
@@ -513,6 +543,25 @@ class Mission:
             az1 = az0 + (2 * np.pi - gaps[j])
         step = float(sw.get("explore_step_rad", 0.002))
         self.discovery_scan(rec, step, win=(float(az0), float(az1), float(el.min()), float(el.max()), step))
+
+    def roi_window(self, rec: StationRecord, pad_m: float = 0.3) -> tuple[float, float, float, float] | None:
+        """(az0, az1, el0, el1) in the sensor frame that covers the region of interest from this station."""
+        lo, hi = np.asarray(self.roi["lo"], float) - pad_m, np.asarray(self.roi["hi"], float) + pad_m
+        corners = np.array([[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+        ps = se3.apply(se3.inv(np.asarray(rec.T_world_sensor)), corners)
+        rs = np.linalg.norm(ps, axis=1)
+        if rs.min() < 1.0:
+            return None
+        az = np.arctan2(ps[:, 1], ps[:, 0])
+        el = np.arcsin(np.clip(ps[:, 2] / rs, -1, 1))
+        a = np.sort(az)
+        gaps = np.diff(np.concatenate([a, [a[0] + 2 * np.pi]]))
+        j = int(np.argmax(gaps))
+        az0 = a[(j + 1) % len(a)]
+        az1 = az0 + (2 * np.pi - gaps[j])
+        pad = 0.002
+        el0, el1 = max(float(el.min()) - pad, EL_FLOOR), min(float(el.max()) + pad, np.radians(90.0))
+        return float(az0 - pad), float(az1 + pad), el0, el1
 
     def update_roi(self):
         r = self.roi_acc.compute()
@@ -829,6 +878,24 @@ class Mission:
         return inb
 
     # ------------------------------------------------------------------ station work
+    def capture_detail(self, unit: str, rec: StationRecord, window, sig_max: float) -> int:
+        """Capture one detail window and feed the planning model and maps. Returns the number of returns."""
+        n_pts = 0
+        for _pb, world, sigma in self.capture_all(rec, window, "detail"):
+            n_pts += len(world)
+            keep = self._near_object(world, sigma)
+            # A point the export will reject as too close to the building must not count as
+            # sampling here, or the model reports surface as finished that the output lacks
+            # (thin parts lying on the floor, seen at a grazing angle). It still marks space.
+            sig_k = sigma[keep].copy()
+            sig_k[near_hangar(self.map, world[keep], sig_k, self.export_cfg)] = np.inf
+            self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3],
+                                    sigma=sig_k, sigma_max=sig_max)
+            if self.kind[unit] == "rover":
+                self.grid.mark_points(world[keep], z_max=2.1)
+            self.update_maps(rec, world, sigma)
+        return n_pts
+
     def detail_station(self, unit: str, cand: nbv.Candidate) -> bool:
         sw = self.cfg["sweep"]
         if self.kind[unit] == "rover":
@@ -871,19 +938,7 @@ class Mission:
                  for r, sh in zip(recs, shares)]
         for rec_i, windows in plans:
             for w in windows:
-                for _pb, world, sigma in self.capture_all(rec_i, w, "detail"):
-                    n_pts += len(world)
-                    keep = self._near_object(world, sigma)
-                    # A point the export will reject as too close to the building must not count as
-                    # sampling here, or the model reports surface as finished that the output lacks
-                    # (thin parts lying on the floor, seen at a grazing angle). It still marks space.
-                    sig_k = sigma[keep].copy()
-                    sig_k[near_hangar(self.map, world[keep], sig_k, self.export_cfg)] = np.inf
-                    self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec_i.T_world_sensor)[:3, 3],
-                                            sigma=sig_k, sigma_max=sig_max)
-                    if self.kind[unit] == "rover":
-                        self.grid.mark_points(world[keep], z_max=2.1)
-                    self.update_maps(rec_i, world, sigma)
+                n_pts += self.capture_detail(unit, rec_i, w, sig_max)
         self.log(f"[station] {unit} #{len(self.stations)} t={self.clock[unit] / 60:.1f} min, {n_pts / 1e6:.1f} M pts, "
                  f"sigma_pos {rec.sigma_pos_m * 1e3:.2f} mm")
         return True
@@ -898,6 +953,21 @@ class Mission:
         if ok:
             self.discovery_scan(rec, step)
         yield
+        if kind == "fixed":
+            # A post on the catwalk never moves: one discovery dome, then idle. Only a fleet with
+            # nothing mobile in it takes a fine capture of the object's window from here, so that a
+            # fixed-only fleet still produces its best output.
+            if ok and not any(k != "fixed" for k in self.kind.values()) and self.roi.get("n_clusters", 0):
+                win = self.roi_window(rec)
+                if win is not None:
+                    sig_max = float(self.cfg["export"].get("max_predicted_sigma_m", 0.0025)) * 0.6
+                    n_pts = self.capture_detail(unit, rec, (*win, self.finest[unit]), sig_max)
+                    self.log(f"[fixed] {unit} fine capture of the ROI: {n_pts / 1e6:.1f} M pts, "
+                             f"t={self.clock[unit] / 60:.1f} min")
+                    self.emit("coverage_estimate", unit=unit, round=1, gain_m2_per_min=0.0,
+                              **self.surfels.estimated_coverage())
+                yield
+            return
         if kind == "rover":
             # the fleet shares one tour of wall-side viewpoints; with several rovers the scans
             # from their docks usually establish the region of interest on their own

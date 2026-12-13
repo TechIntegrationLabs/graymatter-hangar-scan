@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useModels } from "./assets";
-import { sampleTrack, type Num3, type Run, type Sample } from "./model";
+import { poseIsSensorHeight, sampleTrack, type Num3, type Run, type Sample } from "./model";
 import { Cloud, Collisions, FovWedges, Floor, Hangar, Planned, Stations, TargetScans, Targets, Trails, UnitLabels } from "./Overlays";
 import { Robots } from "./Robots";
 import { boxOf, cloudBounds, fitCamera, type FitBox } from "./frame";
@@ -68,9 +68,9 @@ function CameraRig({ run }: { run: Run }) {
   const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
   const prev = useRef(new THREE.Vector3());
   const picked = useStore((s) => s.followUnit);
-  const followUnit = picked && run.tracks[picked] ? picked : run.units.find((u) => u.kind !== "crane" && run.tracks[u.id])?.id ?? run.units.find((u) => run.tracks[u.id])?.id;
+  const followUnit = picked && run.tracks[picked] ? picked : run.units.find((u) => u.kind === "rover" && run.tracks[u.id])?.id ?? run.units.find((u) => run.tracks[u.id])?.id;
   const cloudN = useStore((s) => s.cloud?.n ?? 0);
-  const followZ = (tmp: Sample) => (run.units.find((u) => u.id === followUnit)?.kind === "crane" ? tmp.z : 0.9);
+  const followZ = (tmp: Sample) => (poseIsSensorHeight(run.units.find((u) => u.id === followUnit)?.kind) ? tmp.z : 0.9);
 
   useEffect(() => {
     const c = controls.current;
@@ -105,7 +105,7 @@ function CameraRig({ run }: { run: Run }) {
       sampleTrack(run.tracks[followUnit], clock.t, tmp);
       const fz = followZ(tmp);
       c.target.set(tmp.x, tmp.y, fz);
-      const k = run.units.find((u) => u.id === followUnit)?.kind === "crane" ? 2.2 : 1;
+      const k = poseIsSensorHeight(run.units.find((u) => u.id === followUnit)?.kind) ? 2.2 : 1;
       camera.position.set(tmp.x - 5 * k, tmp.y - 5 * k, fz + 2.6 * k);
       prev.current.set(tmp.x, tmp.y, fz);
     }
