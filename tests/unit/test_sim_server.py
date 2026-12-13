@@ -108,7 +108,7 @@ def test_bad_requests_get_error_acks(tmp_path):
     assert not sim.handle(MoveBase("nope", np.zeros((1, 3)))).ok
     assert not sim.handle(MoveBase("rover_0", np.array([[np.nan, 0.0, 0.0]]))).ok
     assert not sim.handle(Capture("tls_9", *WIN)).ok
-    big = sim.handle(Capture("tls_0", -math.pi, math.pi, -1.0, 1.5, 0.0002))
+    big = sim.handle(Capture("tls_0", -math.pi, math.pi, -1.0, 1.5, 0.0003))  # finest datasheet step
     assert isinstance(big, Ack) and not big.ok and "cap" in big.message
     assert not sim.handle(MoveCrane("rover_0", 0.0, 0.0, 10.0)).ok
 
