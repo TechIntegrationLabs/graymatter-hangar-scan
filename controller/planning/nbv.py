@@ -97,7 +97,10 @@ def scan_window(origin, pts, rng, cosi, s_target, voxel):
     rel = np.mod(az - start, 2 * np.pi)
     az_min, az_max = start - pad, start + rel.max() + pad
     el_min, el_max = max(el.min() - pad, np.radians(-60)), min(el.max() + pad, np.radians(90))
-    step = float(np.clip(np.min(s_target * np.clip(cosi, 0.2, 1) / rng), FINEST_STEP, 0.005))
+    # Step for the bulk of the window: surfels at poor incidence are better served by another
+    # station, so they must not force the finest step on everything else.
+    need = s_target * np.clip(cosi, 0.5, 1) / rng
+    step = float(np.clip(np.percentile(need, 15), FINEST_STEP, 0.005))
     ncol = (az_max - az_min) / step
     nrow = (el_max - el_min) / step
     t = max(ncol * nrow / POINT_RATE, ncol / COLUMN_RATE) + SETUP_S

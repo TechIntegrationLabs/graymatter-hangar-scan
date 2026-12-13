@@ -357,7 +357,7 @@ class Mission:
         vis = occ.visible(o, c[idx] + nrm[idx] * self.surfels.voxel * 0.95, stop_short=0.02)
         idx = idx[vis]
         wins = []
-        for r0, r1 in ((0, 4), (4, 8), (8, 14), (14, 30)):
+        for r0, r1 in ((0, 2), (2, 4), (4, 8), (8, 14), (14, 30)):
             sel = idx[(r[idx] >= r0) & (r[idx] < r1)]
             if len(sel) < 3:
                 continue
