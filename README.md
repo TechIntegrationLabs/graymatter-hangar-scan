@@ -80,7 +80,9 @@ from 25x to 500x), the report and the PLY download.
 3. **Planning.** The controller keeps a surface model made only of its own points: 15 cm patches,
    each with a bitmap of 2.5 mm cells. Candidate stations are scored by how many missing cells they
    would fill per second, including travel. Rovers first circle the object's footprint so that no
-   side goes unseen, then every unit keeps planning until no view is worth its time. Rovers and the
+   side goes unseen. The rovers with the low mount then drive under any raised part they fit
+   beneath and look up, since a belly is barely visible from beside it. After that every unit
+   keeps planning until no view is worth its time. Rovers and the
    crane share one mission clock.
 4. **Capture.** Stop, settle, scan. One azimuth sweep per station, with the angular step and the
    elevation window chosen per direction, so each surface is sampled once at the pitch it needs.
