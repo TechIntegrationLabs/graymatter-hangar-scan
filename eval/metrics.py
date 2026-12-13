@@ -163,11 +163,27 @@ def nearest_to_gt(
         ok = ukeys[pos_c] == nk
         if not ok.any():
             continue
-        parts = [osorted[ustart[i] : uend[i]] for i in pos_c[ok]]
+        # Of the 26 neighbouring cells only the shell within `cap` of this cell can hold a nearest
+        # point closer than `cap`. Taking whole neighbours put every output point into 27 trees,
+        # which is what made a 787-sized evaluation take hours.
+        iz = k % dims[2]
+        iy = (k // dims[2]) % dims[1]
+        ix = k // (dims[1] * dims[2])
+        c_lo = lo + (np.array([ix, iy, iz], dtype=np.float64) - 1.0) * cell
+        b_lo, b_hi = c_lo - ub, c_lo + cell + ub
+        parts = []
+        for i in pos_c[ok]:
+            seg = osorted[ustart[i] : uend[i]]
+            if ukeys[i] != k:
+                seg = seg[np.all((seg >= b_lo) & (seg <= b_hi), axis=1)]
+            if len(seg):
+                parts.append(seg)
+        if not parts:
+            continue
         pts = np.concatenate(parts) if len(parts) > 1 else parts[0]
         tree = cKDTree(pts)
         gi = gorder[s:e]
-        d, _ = tree.query(gt[gi], k=1, distance_upper_bound=ub)
+        d, _ = tree.query(gt[gi], k=1, distance_upper_bound=ub, workers=-1)
         d_gt[gi] = d
         own = np.searchsorted(ukeys, k)
         if own < len(ukeys) and ukeys[own] == k and len(pts) > 1:
@@ -175,7 +191,7 @@ def nearest_to_gt(
             if rate < 1.0:
                 q = q[rng.random(len(q)) < rate]
             if len(q):
-                nn_list.append(tree.query(q, k=2)[0][:, 1])
+                nn_list.append(tree.query(q, k=2, workers=-1)[0][:, 1])
                 n_checked += len(q)
     nn = np.concatenate(nn_list) if nn_list else np.empty(0)
     return NearestResult(d_gt, nn, n_checked, "tiled", len(gu))
