@@ -19,6 +19,7 @@ Mission stages
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -371,7 +372,7 @@ class Mission:
         sw = self.cfg["sweep"]
         stop_gain = float(sw.get("stop_gain_per_min_m2", 0.05))
         patience = int(sw.get("stop_rounds", 3))
-        budget_s = float(self.cfg.get("mission_budget_s", 4 * 3600))
+        budget_s = float(os.environ.get("HANGAR_MISSION_BUDGET_S") or self.cfg.get("mission_budget_s", 4 * 3600))
         flat = 0
         rnd = 0
         while self.mission_time < budget_s and flat < patience:
