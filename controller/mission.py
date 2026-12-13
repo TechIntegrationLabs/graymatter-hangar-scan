@@ -439,6 +439,51 @@ class Mission:
         mast = float(self.mount[self.sensor_of[unit]][2, 3])
         return nbv.Candidate(xyz=np.array([p[0], p[1], mast]), carrier="rover", base=(p[0], p[1], 0.0), explore=True)
 
+    def under_candidate(self, unit: str) -> nbv.Candidate | None:
+        """A standing place underneath a raised part of the object that no low rover has looked up
+        from yet.
+
+        A belly a rover can drive under is seen only at a grazing angle from beside it, so the
+        planning model holds little of it and asks for nothing there. A rover with the low mount
+        therefore walks the covered floor: every reachable cell with measured surface overhead
+        must end up within `explore_under_gap_m` of a low rover's station under that cover."""
+        sw = self.cfg["sweep"]
+        if not self.low.get(unit, False) or not sw.get("explore_under", True):
+            return None
+        mast = float(self.mount[self.sensor_of[unit]][2, 3])
+        occ = self.surfels.occupancy_points()
+        if len(occ) == 0:
+            return None
+        over = occ[(occ[:, 2] > Z_LOW) & (occ[:, 2] < mast + float(sw.get("explore_under_max_m", 4.0)))]
+        if len(over) == 0:
+            return None
+        g = self.grid
+        cover = np.zeros((g.nx, g.ny), bool)
+        k = g.ij(over[:, :2])
+        cover[k[:, 0], k[:, 1]] = True
+        cover = binary_dilation(cover, iterations=max(1, int(round(0.5 * self.surfels.voxel / g.res))))
+        ij = np.argwhere(cover & self._reachable_free(unit))
+        if len(ij) == 0:
+            return None
+        xy = g.xy(ij)
+        seen = []
+        for r in self.stations:
+            if self.low.get(r.unit, False):
+                p = np.asarray(r.T_world_sensor)[:2, 3]
+                kk = g.ij(p[None])[0]
+                if cover[kk[0], kk[1]]:
+                    seen.append(p)
+        seen += [np.asarray(c.xyz[:2]) for u, q in self.queue.items() if u != unit for c in q if c.explore]
+        seen += self.explore_skip
+        todo = np.ones(len(xy), bool)
+        if seen:
+            todo = cKDTree(np.array(seen)).query(xy)[0] > float(sw.get("explore_under_gap_m", 3.5))
+        if not todo.any():
+            return None
+        cand_xy = xy[todo]
+        p = cand_xy[int(np.argmin(np.linalg.norm(cand_xy - self.est[unit][:2], axis=1)))]
+        return nbv.Candidate(xyz=np.array([p[0], p[1], mast]), carrier="rover", base=(p[0], p[1], 0.0), explore=True)
+
     def look_around(self, rec: StationRecord):
         """Coarse scan of the object's neighbourhood from an exploration station, so that the
         sides seen from here enter the planning model."""
@@ -694,6 +739,10 @@ class Mission:
             ex = self.explore_candidate(unit)
             if ex is not None:
                 self.emit("plan", unit=unit, explore=[float(ex.xyz[0]), float(ex.xyz[1])])
+                return [ex]
+            ex = self.under_candidate(unit)
+            if ex is not None:
+                self.emit("plan", unit=unit, explore_under=[float(ex.xyz[0]), float(ex.xyz[1])])
                 return [ex]
         cands = self.rover_candidates(unit) if kind == "rover" else self.crane_candidates(unit)
         self.emit("plan", unit=unit, need=int(self._need(unit)[5].sum()), candidates=len(cands))

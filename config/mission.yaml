@@ -24,6 +24,9 @@ sweep:
   explore_standoff_m: 2.5        # ring distance from the object's footprint
   explore_max_gap_m: 9.0         # largest distance from a ring point to the nearest rover station
   explore_step_rad: 0.002        # coarse step of the look-around scan at such a station
+  explore_under: true            # low rovers also walk the floor under raised parts (bellies) and look up
+  explore_under_gap_m: 3.5       # largest distance from covered floor to a low rover's station under that cover
+  explore_under_max_m: 4.0       # surface up to this far above the scanner counts as cover worth looking up at
   batch: 6                       # stations per NBV round
   surfel_done_fraction: 0.85     # a 15 cm patch is finished when this share of its 2.5 mm cells holds a good point
   plan_hangar_margin_m: 0.012    # measured points closer than this to the building are not planned for
