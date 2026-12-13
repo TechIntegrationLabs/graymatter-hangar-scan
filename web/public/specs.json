@@ -101,5 +101,59 @@
   "head_min_z": 6.0,
   "sensor_head_drop_m": 0.9,
   "sway_amplitude_m": 0.002
+ },
+ "catwalk": {
+  "product": "Leica RTC500 on a rigid steel post bolted to the catwalk deck, mains powered",
+  "post_height_m": 1.5,
+  "mounts": [
+   {
+    "name": "SW corner, upper deck",
+    "xyz": [
+     -38.72,
+     -34.72,
+     13.5
+    ]
+   },
+   {
+    "name": "NE corner, lower deck",
+    "xyz": [
+     38.72,
+     34.72,
+     7.5
+    ]
+   },
+   {
+    "name": "NW corner, lower deck",
+    "xyz": [
+     -38.72,
+     34.72,
+     7.5
+    ]
+   },
+   {
+    "name": "SE corner, upper deck",
+    "xyz": [
+     38.72,
+     -34.72,
+     13.5
+    ]
+   },
+   {
+    "name": "west wall middle, lower deck",
+    "xyz": [
+     -38.72,
+     0.0,
+     7.5
+    ]
+   },
+   {
+    "name": "east wall middle, upper deck",
+    "xyz": [
+     38.72,
+     0.0,
+     13.5
+    ]
+   }
+  ]
  }
 }

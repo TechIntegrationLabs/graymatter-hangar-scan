@@ -63,15 +63,38 @@ a.btn.primary { color: #04202a; }
   .top-actions .btn { padding: 0 10px; font-size: 14px; }
 }
 
-/* rationale inside the HangarScan shell */
+/* rationale inside the HangarScan shell: same type scale, left edge and section rules as Mission, Evidence and Review */
 .rat { height: auto; overflow: visible; background: linear-gradient(180deg, #0d191e, var(--bg) 320px); }
-.rat-main { padding-top: 28px; }
-.rat-title { font-size: clamp(30px, 3.4vw, 56px); font-weight: 700; }
-.rat-intro .eyebrow { margin-bottom: 18px; }
-.rat-main h2 { color: var(--mint); }
+.rat-main { max-width: 1680px; margin: 0; padding: 20px var(--pad) 64px; }
+.rat-title { font-size: clamp(26px, 2.6vw, 48px); font-weight: 700; }
+.rat-intro { max-width: 820px; }
+.rat-intro .eyebrow { margin-bottom: 16px; }
+.rat-intro p { color: #c5d5dc; }
+.rat-main h2 { font-size: clamp(21px, 1.6vw, 30px); letter-spacing: -0.03em; text-transform: none; color: var(--text); margin: 36px 0 14px; padding-top: 22px; border-top: 1px solid var(--line); }
+.rat-main h3 { font-size: 19px; letter-spacing: -0.02em; }
+.rat-main h4 { color: var(--dim); }
+.rat-note { color: var(--dim); font-size: 14px; }
 .rat-card, .rat-why > li { background: var(--panel); border-color: var(--line2); border-radius: 8px; }
+.rat-card-b { padding: 16px 18px 18px; }
 .rat-badge.final { color: var(--mint); border-color: var(--mint); background: rgba(126, 245, 201, 0.1); }
 .rat-badge.measured { color: var(--blue); border-color: var(--blue); background: rgba(56, 189, 248, 0.1); }
+.rat-chips li { background: #0d171c; border-color: var(--line); border-radius: 5px; }
 .rat-chips .rat-chip-n { border-color: #227968; color: #81edca; }
+.rat-nums { background: #0d171c; border-radius: 6px; }
 .rat-cost b { color: var(--mint); }
 .rat-diagram { background: #0d1a20; }
+.rat-tw { border: 1px solid var(--line); border-radius: 8px; background: #0d171c; }
+.rat-table { font-size: 14px; }
+.rat-table th { color: var(--dim); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; background: #111c22; position: sticky; top: 0; }
+.rat-table td, .rat-table th { padding: 9px 12px; }
+.rat-table tbody tr:hover { background: #14262c; }
+.rat-table td:nth-child(3) { color: var(--mint); font-weight: 700; }
+.rat-charts img { border-radius: 8px; border-color: var(--line); background: #0d171c; }
+.rat-fig { border-left-color: var(--mint); background: #0d171c; }
+.rat-why > li > h3::before { color: var(--mint); }
+.rat-foot { color: var(--dim); }
+@media (max-width: 760px) {
+  .rat-main { padding: 14px 16px 48px; }
+  .rat-title { font-size: 30px; }
+  .rat-main h2 { margin-top: 28px; padding-top: 18px; }
+}

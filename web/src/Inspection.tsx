@@ -26,11 +26,12 @@ function useSpecs(): Any | null {
 }
 
 type View = UnitType | "scanner";
-const TYPES: { k: View; label: string }[] = [
-  { k: "crane", label: "Crane scanner cluster" },
-  { k: "high", label: "High rover" },
-  { k: "low", label: "Low rover" },
-  { k: "scanner", label: "Scanner head" },
+const TYPES: { k: View; label: string; tab: string }[] = [
+  { k: "crane", label: "Crane scanner cluster", tab: "Crane cluster" },
+  { k: "fixed", label: "Catwalk scanner", tab: "Catwalk scanner" },
+  { k: "high", label: "High rover", tab: "High rover" },
+  { k: "low", label: "Low rover", tab: "Low rover" },
+  { k: "scanner", label: "Scanner head", tab: "Scanner head" },
 ];
 const inView = (u: Run["units"][number], v: View) => v === "scanner" || unitType(u) === v;
 
@@ -78,14 +79,16 @@ function Plan({ run, type }: { run: Run; type: View }) {
 export default function Inspection({ run }: { run: Run }) {
   const specs = useSpecs();
   const present = useMemo(() => new Set(run.units.map((u) => unitType(u))), [run]);
-  const [type, setType] = useState<View>(() => (present.has("crane") ? "crane" : present.has("high") ? "high" : "low"));
+  const [type, setType] = useState<View>(() => (["crane", "high", "low", "fixed"] as View[]).find((k) => present.has(k as UnitType)) ?? "scanner");
   const [range, setRange] = useState(10);
   const units = run.units.filter((u) => inView(u, type));
   const heads = type === "crane" ? Math.max(units[0]?.sensors.length ?? 3, 1) : 1;
-  const mastZ = type === "crane" || type === "scanner" ? 0 : units[0]?.mastZ ?? (specs?.rover?.mounts?.find((m: Any) => m.name === type)?.height_m ?? (type === "high" ? 1.6 : 0.65));
+  const pinned = type === "crane" || type === "fixed" || type === "scanner"; // optical centre is the unit pose, no mast
+  const mastZ = pinned ? 0 : units[0]?.mastZ ?? (specs?.rover?.mounts?.find((m: Any) => m.name === type)?.height_m ?? (type === "high" ? 1.6 : 0.65));
   const scanner = type === "crane" ? specs?.scanners?.RTC700 : specs?.scanners?.RTC500;
   const rover = specs?.rover;
   const crane = specs?.crane;
+  const catwalk = specs?.catwalk;
 
   // angular steps this unit type used in this run (5th value of each capture window in the replay)
   const steps = useMemo(() => {
@@ -101,10 +104,10 @@ export default function Inspection({ run }: { run: Run }) {
   const reach = mainStep ? CRITERION_MM / 1000 / mainStep : null;
 
   const heights = run.stations.filter((s) => units.some((u) => u.id === s.unit)).map((s) => s.height);
-  const hTxt = heights.length ? (type === "crane" || type === "scanner" ? `${Math.min(...heights).toFixed(1)} to ${Math.max(...heights).toFixed(1)} m` : `${mastZ.toFixed(2)} m`) : type === "crane" ? "n/a" : `${mastZ.toFixed(2)} m`;
+  const hTxt = heights.length ? (pinned ? `${Math.min(...heights).toFixed(1)} to ${Math.max(...heights).toFixed(1)} m` : `${mastZ.toFixed(2)} m`) : type === "crane" ? "n/a" : `${mastZ.toFixed(2)} m`;
 
   const title = TYPES.find((t) => t.k === type)!.label;
-  const product = type === "scanner" ? "Leica RTC500 on the rovers, RTC700 on the crane" : type === "crane" ? `${heads} x ${scanner?.product?.split(" (")[0] ?? "Leica RTC700"}` : `${rover?.product?.split(" (")[0] ?? "AgileX Ranger Mini 3.0"} with ${scanner?.product?.replace(" terrestrial laser scanner", "") ?? "Leica RTC500"}`;
+  const product = type === "scanner" ? "Leica RTC500 on the rovers and catwalks, RTC700 on the crane" : type === "fixed" ? `${units.length} x ${scanner?.product?.split(" (")[0]?.replace(" terrestrial laser scanner", "") ?? "Leica RTC500"} on catwalk posts` : type === "crane" ? `${heads} x ${scanner?.product?.split(" (")[0] ?? "Leica RTC700"}` : `${rover?.product?.split(" (")[0] ?? "AgileX Ranger Mini 3.0"} with ${scanner?.product?.replace(" terrestrial laser scanner", "") ?? "Leica RTC500"}`;
   const rows: [string, string][] = [];
   if (type === "scanner") {
     const a = specs?.scanners?.RTC500, b = specs?.scanners?.RTC700;
@@ -117,6 +120,15 @@ export default function Inspection({ run }: { run: Run }) {
     rows.push(["Measurement rate", both((x) => (isNum(x.points_per_s) ? `${(x.points_per_s / 1e6).toFixed(1)} M pts/s` : "n/a"))]);
     rows.push(["Range noise", both((x) => x.range_noise ?? "n/a")]);
     rows.push(["Scan heights in this run", hTxt]);
+  } else if (type === "fixed") {
+    rows.push(["Units in this run", `${units.length}${units.length ? ` (${units.map((u) => u.id).join(", ")})` : ""}`]);
+    rows.push(["Optical centre above deck", isNum(catwalk?.post_height_m) ? `${catwalk.post_height_m.toFixed(2)} m` : "n/a"]);
+    rows.push(["Scan heights in this run", hTxt]);
+    rows.push(["Range", scanner ? `${scanner.range_min_m} to ${scanner.range_max_m} m` : "n/a"]);
+    rows.push(["Finest angular step", scanner?.finest_step_rad ? `${mrad(scanner.finest_step_rad)} (${(scanner.finest_step_rad * 1e4).toFixed(1)} mm at 10 m)` : "n/a"]);
+    rows.push(["Angular accuracy", scanner?.angular_accuracy_arcsec ? `${scanner.angular_accuracy_arcsec} arcsec` : "n/a"]);
+    rows.push(["Range noise", scanner?.range_noise ?? "n/a"]);
+    rows.push(["Power", "Mains powered, no battery"]);
   } else if (type === "crane") {
     rows.push(["Scan height in this run", hTxt]);
     rows.push(["Scanners on the hook", units[0] ? `${units[0].sensors.length} (${units[0].sensors.join(", ")})` : "n/a"]);
@@ -149,14 +161,14 @@ export default function Inspection({ run }: { run: Run }) {
           <h1>{title}</h1>
           <p>{product}</p>
           <div className="unit-tabs seg light" role="tablist" aria-label="Unit type">
-            {TYPES.map((t) => (
-              <button key={t.k} role="tab" aria-selected={type === t.k} className={type === t.k ? "on" : ""} onClick={() => setType(t.k)}>
-                {t.label}
+            {TYPES.filter((t) => t.k !== "fixed" || present.has("fixed")).map((t) => (
+              <button key={t.k} role="tab" aria-selected={type === t.k} className={type === t.k ? "on" : ""} onClick={(e) => { setType(t.k); e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}>
+                {t.tab}
                 {t.k !== "scanner" && !present.has(t.k) && <small> not in this run</small>}
               </button>
             ))}
           </div>
-          <span className="chip">{type === "crane" || type === "scanner" ? "Scanner model from datasheet dimensions" : "Rover from the manufacturer URDF, scanner from datasheet dimensions"}</span>
+          <span className="chip">{type === "fixed" ? "Scanner from datasheet dimensions, deck and post illustrative" : type === "crane" || type === "scanner" ? "Scanner model from datasheet dimensions" : "Rover from the manufacturer URDF, scanner from datasheet dimensions"}</span>
         </div>
         <Plan run={run} type={type} />
       </section>
@@ -209,7 +221,7 @@ export default function Inspection({ run }: { run: Run }) {
           {scanner?.datasheet ? (
             <a href={scanner.datasheet} target="_blank" rel="noreferrer noopener">Scanner datasheet <Icon name="external" size={16} /></a>
           ) : <span className="na">Datasheet link not available</span>}
-          {type !== "crane" && rover?.datasheet && (
+          {(type === "high" || type === "low") && rover?.datasheet && (
             <a href={rover.datasheet} target="_blank" rel="noreferrer noopener">Rover datasheet <Icon name="external" size={16} /></a>
           )}
           <a href="./specs.json" target="_blank" rel="noreferrer">Sensor config</a>

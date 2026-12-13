@@ -1,9 +1,10 @@
 /* ------------------------------------------------------------ inspection: product page, light */
 .inspection { display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 32vw, 560px); min-height: 100%; background: #fff; color: #0b1216; }
-.studio { position: relative; overflow: hidden; min-height: 640px; background: radial-gradient(ellipse at 58% 46%, #fbfcfc 0%, #eceef0 48%, #d9dde0 100%); isolation: isolate; }
+/* the stage stays in view (one viewport tall) while the spec column scrolls, so the model is centred in what you see */
+.studio { position: sticky; top: 0; align-self: start; height: calc(100vh - var(--head)); height: calc(100dvh - var(--head)); overflow: hidden; min-height: 640px; background: radial-gradient(ellipse at 58% 46%, #fbfcfc 0%, #eceef0 48%, #d9dde0 100%); isolation: isolate; }
 .studio canvas { display: block; touch-action: none; }
 .studio::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #ffffff88, transparent 46%); pointer-events: none; z-index: 1; }
-.intro { position: absolute; left: clamp(18px, 3.2vw, 56px); top: clamp(18px, 4%, 44px); z-index: 2; max-width: min(640px, 64%); }
+.intro { position: absolute; left: clamp(18px, 3.2vw, 56px); top: clamp(18px, 4%, 44px); z-index: 2; max-width: min(720px, 66%); }
 .intro h1 { font-size: clamp(34px, 3.3vw, 60px); letter-spacing: -0.055em; font-weight: 700; }
 .intro p { font-size: clamp(16px, 1.55vw, 26px); margin: 4px 0 14px; color: #1d2a30; }
 .seg.light { background: #ffffffc0; border-color: #8e999f; }
@@ -12,7 +13,9 @@
 .seg.light button.on { background: #0b3d35; color: #fff; }
 .seg.light button.on small { color: #bfe9de; }
 .seg.light button:hover:not(.on) { background: #fff; }
-.unit-tabs { flex-wrap: wrap; margin-bottom: 12px; width: max-content; max-width: 100%; }
+.unit-tabs { flex-wrap: nowrap; margin-bottom: 12px; width: max-content; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.unit-tabs button { flex: none; white-space: nowrap; }
+@media (max-width: 1399px) { .unit-tabs button small { display: none; } }
 .chip { display: table; font-size: 13px; padding: 6px 10px; border: 1px solid #8e999f; border-radius: 5px; background: #ffffff55; color: #1d2a30; }
 .co { position: relative; width: 0; height: 0; }
 .co .dot { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: #0b1216; border: 3px solid #fff; box-shadow: 0 0 0 1px #0b1216; }
@@ -72,17 +75,21 @@
 }
 @media (max-width: 760px) {
   .inspection { display: flex; flex-direction: column; }
-  .studio { min-height: 0; height: auto; display: flex; flex-direction: column; }
+  .studio { position: relative; top: auto; min-height: 0; height: auto; display: flex; flex-direction: column; }
   .studio > div:first-child { height: 132vw !important; max-height: 640px; flex: none; }
   .intro { max-width: calc(100% - 32px); left: 16px; top: 14px; }
   .intro h1 { font-size: 34px; }
   .intro p { font-size: 15px; margin-bottom: 10px; }
-  .unit-tabs button { padding: 0 9px; font-size: 13px; }
+  /* phones: one row that scrolls sideways, never wraps */
+  .unit-tabs { flex-wrap: nowrap; width: auto; max-width: 100%; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .unit-tabs::-webkit-scrollbar { display: none; }
+  .unit-tabs button { flex: none; white-space: nowrap; padding: 0 12px; font-size: 13px; scroll-snap-align: start; }
   .unit-tabs button small { display: none; }
   .chip { display: none; }
   .plan { position: relative; left: auto; bottom: auto; width: auto; margin: 0 16px 18px; padding: 8px; display: grid; grid-template-columns: 44% 1fr; gap: 12px; align-items: center; }
   .plan figcaption { font-size: 13px; margin: 0; }
   .co .ln { width: 30px; }
+  .co.minor { display: none; }
   .co.left .tx { right: 36px; }
   .co.right .tx { left: 36px; }
   .co .tx { font-size: 11.5px; }

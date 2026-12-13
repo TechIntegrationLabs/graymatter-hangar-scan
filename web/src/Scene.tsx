@@ -8,6 +8,7 @@ import { Cloud, Collisions, FovWedges, Floor, Hangar, Planned, Stations, TargetS
 import { Robots } from "./Robots";
 import { boxOf, cloudBounds, fitCamera, type FitBox } from "./frame";
 import type { Cloud as CloudData } from "./ply";
+import { PRESENT } from "./present";
 import { clock, useStore } from "./store";
 
 const ISO_DIR = new THREE.Vector3(-0.62, -0.72, 0.5);
@@ -124,7 +125,7 @@ function CameraRig({ run }: { run: Run }) {
     c.target.set(nx, ny, nz);
     prev.current.set(nx, ny, nz);
   });
-  return <OrbitControls ref={controls} makeDefault enableDamping dampingFactor={0.12} maxDistance={260} minDistance={1.5} maxPolarAngle={Math.PI * 0.499 + 0.0} />;
+  return <OrbitControls ref={controls} makeDefault autoRotate={PRESENT} autoRotateSpeed={0.35} enableDamping dampingFactor={0.12} maxDistance={260} minDistance={1.5} maxPolarAngle={Math.PI * 0.499 + 0.0} />;
 }
 
 function World({ run }: { run: Run }) {
