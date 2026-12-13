@@ -27,6 +27,27 @@ items:
       manoeuvrability, not for navigation accuracy.
       Price: USD 13,695.95 at Trossen Robotics [RS]. High end is the UK reseller price of GBP 15,483.60 converted at
       1.30 [ASM], which includes VAT and shipping.
+  - id: crane_retrofit
+    category: platform
+    item: Automation and anti-sway retrofit of the existing overhead crane
+    make_model: Konecranes-class modernization (absolute position feedback on bridge, trolley and hoist; sway control; remote command interface)
+    qty: crane
+    unit_price: 85000
+    low: 45000
+    high: 160000
+    label: EST
+    source_url: https://www.konecranes.com/service/crane-modernizations
+    premium: true
+    notes: >-
+      Justification: the crane already exists in the hangar, so the only way to scan upper surfaces without buying
+      a gantry, a lift or a drone fleet is to make that crane positionable by software. The retrofit adds position
+      feedback on three axes, sway damping and a command interface; it replaces no steel. One hung scanner then
+      reaches every roof, crown and wing-top surface that floor rovers can never see. The crane's own position
+      accuracy does not matter (assumed 20 mm), because the hung scanner resects on the wall spheres at every stop
+      after the sway has settled.
+      Price: no public list price. Estimated from typical controls modernization scope for a double-girder crane of
+      this span (drives interface, encoders or laser distance sensors, sway control licence, commissioning) [EST].
+      The range is wide on purpose. The crane itself is excluded, as in the organisers' sample BOM.
   - id: rover_dock
     category: platform
     item: Rover charging dock (one per rover)
