@@ -221,3 +221,46 @@ What it says:
   is faster (10.5 min for this cloud).
 - A forced-collision demo exists (`docs/agents/C1_collision_demo.md`): object, wall and
   rover-to-rover contacts are each detected, logged with time and parts, and drawn in the viewer.
+
+## Sun 2026-12-13 08:45: three crane scanners, and a correction to scan timing
+
+Run `b787_g` (4 rovers, crane with three scanners 3 m apart, seed 1, 5400 s budget). Numbers from
+`report.json`, `eval/metrics.json` and `audit/audit.json` of that run.
+
+| Metric | Value |
+|---|---|
+| Simulated mission time | 91.5 min (102 stations, stopped by the 90 min budget) |
+| Wall clock | 179.4 min (export 40.7 min, evaluation 5.0 min, audit 7.1 min) |
+| Coverage at 3 mm (true) | 91.3% |
+| Coverage at 1 / 2 / 5 / 10 / 100 mm | 18.5 / 77.5 / 92.6 / 94.8 / 97.3% |
+| RMS error, points within 100 mm | 0.54 mm (median 0.36, p95 1.05, p99 1.42) |
+| Output points | 168,982,097 |
+| Collisions | 0 |
+| Provenance audit | pass, all rows, 1,681 signed packets |
+| Controller's own estimate | 91.3% (labelled estimated) |
+
+By region: vertical fin 99.1%, left wing 97.8%, horizontal tail 97.2%, right wing 96.9%, upper
+fuselage 95.7%, nacelles 89.6%, lower fuselage 80.3%, landing gear 64.3%.
+
+**These mission times are superseded.** While working out why three scanners were not three times
+as fast as one, I found that the simulator undercharged scan time. It charged a window in
+proportion to its azimuth width, calibrated on the datasheet full dome (100 s at 6 mm at 10 m).
+A full dome is half a turn of the head, because each mirror turn measures the column ahead and the
+column behind. A window on one side of the scanner therefore costs twice what was charged.
+Replaying the capture log of `b787_g` through the corrected rule gives about 39 more minutes of
+scanning for the crane and 11 to 18 more for each rover. Coverage and accuracy are not affected.
+
+Changes (commit fb94515):
+- Capture time is head rotation: columns of rotation over mirror turns per second, with the pulse
+  rate as a cap at the finest steps. Within one setup, a window and the window opposite it at the
+  same step share their rotation.
+- The planner gives opposite directions the same step so they ride on one pass, and estimates
+  sweep time the same way.
+- The crane scanners hang 0.6 m apart, not 3 m. Close together they see the surface from almost
+  the same place, so each can take a pair of opposite arcs and the stop takes about a third of the
+  time. On a flat test surface three scanners 3 m apart gave 1.4 times the rate of one; the
+  cluster gives 2.4 times.
+
+Run `b787_h` (same fleet, corrected timing, cluster) is in progress. `eval/curve.py` now gives
+true coverage against mission time for a finished run, which is how the default mission length
+will be chosen.
