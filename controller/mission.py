@@ -234,8 +234,10 @@ class Mission:
     # ------------------------------------------------------------------ station
     def localize(self, unit: str, sensor: str | None = None) -> tuple[bool, StationRecord | None]:
         sensor = sensor or self.sensor_of[unit]
-        ids = self.pick_targets(unit)
         loc = self.cfg.get("localization", {})
+        if str(loc.get("pose_source", "resection")) == "odometry":
+            return self.localize_odometry(unit, sensor)
+        ids = self.pick_targets(unit)
         prior = loc.get("range_offset_prior_m", 0.0012) if bool(loc.get("estimate_range_offset", True)) else None
         ts = self.call(m.ScanTargets(sensor_id=sensor, target_ids=ids))
         res = localize_station(ts, self.survey, range_offset_prior_m=prior)
@@ -261,6 +263,34 @@ class Mission:
         self.emit("station", unit=unit, sensor=sensor, T=rec.T_world_sensor, sigma_pos_m=rec.sigma_pos_m,
                   sigma_rot_rad=rec.sigma_rot_rad, targets=rec.targets_used, rms_m=rec.rms_m,
                   range_offset_m=res.range_offset, sigma_range_offset_m=res.sigma_range_offset)
+        return True, rec
+
+    def localize_odometry(self, unit: str, sensor: str) -> tuple[bool, StationRecord | None]:
+        """Comparison mode (localization.pose_source: odometry): what a naive system would do.
+
+        The station pose is the unit's own dead-reckoning (rover odometry, crane encoders) composed
+        with the nominal mount. No survey sphere is scanned and nothing is resected, so the drift
+        of the carrier goes straight into the points. The claimed sigmas are the fixed
+        `odometry_sigma_*` values (a naive system believes its pose), not a measured quality."""
+        loc = self.cfg.get("localization", {})
+        if self.kind[unit] == "rover":
+            o = np.asarray(self.odo[unit], float)
+            T_carrier = se3.from_xyz_rpy(o[0], o[1], 0.0, 0.0, 0.0, o[2])
+        else:
+            e = np.asarray(self.est[unit], float)
+            T_carrier = se3.from_xyz_rpy(e[0], e[1], e[2], 0.0, 0.0, 0.0)
+        T = T_carrier @ self.mount[sensor]
+        s_pos = float(loc.get("odometry_sigma_pos_m", 0.001))
+        s_rot = float(loc.get("odometry_sigma_rot_rad", 1e-4))
+        cov = np.diag([s_rot**2] * 3 + [s_pos**2] * 3)
+        res = StationPose(T, cov, True, [], 0.0, "odometry", sensor)
+        rec = StationRecord(unit=unit, sensor=sensor, t=self.clock[unit], T_world_sensor=T.tolist(),
+                            sigma_pos_m=res.sigma_pos, sigma_rot_rad=res.sigma_rot, targets_used=0, rms_m=0.0,
+                            pose=res)
+        self.stations.append(rec)
+        self.emit("station", unit=unit, sensor=sensor, T=rec.T_world_sensor, sigma_pos_m=rec.sigma_pos_m,
+                  sigma_rot_rad=rec.sigma_rot_rad, targets=0, rms_m=0.0, range_offset_m=0.0,
+                  sigma_range_offset_m=0.0, pose_source="odometry")
         return True, rec
 
     def pick_targets(self, unit: str) -> list[str]:
