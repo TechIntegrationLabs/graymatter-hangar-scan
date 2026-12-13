@@ -197,6 +197,11 @@ class Mission:
         self.kind = {u.unit_id: u.kind for u in fi.units}
         self.mount = {s: np.asarray(v, float).reshape(4, 4) for u in fi.units for s, v in u.sensor_mounts.items()}
         self.sensor_of = {u.unit_id: u.sensor_ids[0] for u in fi.units if u.sensor_ids}
+        self.sensors_of = {u.unit_id: list(u.sensor_ids) for u in fi.units}  # a crane may carry several heads
+        # the crane head must clear what is below every scanner on its beam
+        spread = max((abs(float(self.mount[s][1, 3])) for u in fi.units if u.kind == "crane" for s in u.sensor_ids),
+                     default=0.0)
+        self.hm_dilate = 5 + 2 * int(np.ceil(spread))
         self.unit_of_sensor = {s: u.unit_id for u in fi.units for s in u.sensor_ids}
         self.sensor_index = {s: i for i, s in enumerate(sorted(self.mount))}
         self.odo = {u.unit_id: np.asarray(u.start_estimate, float) for u in fi.units}
@@ -227,8 +232,8 @@ class Mission:
         self.log(f"fleet: {[(u.unit_id, self.finest[u.unit_id]) for u in fi.units]} contract {fi.contract_version}")
 
     # ------------------------------------------------------------------ station
-    def localize(self, unit: str) -> tuple[bool, StationRecord | None]:
-        sensor = self.sensor_of[unit]
+    def localize(self, unit: str, sensor: str | None = None) -> tuple[bool, StationRecord | None]:
+        sensor = sensor or self.sensor_of[unit]
         ids = self.pick_targets(unit)
         loc = self.cfg.get("localization", {})
         prior = loc.get("range_offset_prior_m", 0.0012) if bool(loc.get("estimate_range_offset", True)) else None
@@ -544,7 +549,7 @@ class Mission:
             i = np.clip((pts[:, 0] - FLOOR_X[0]).astype(int), 0, nx - 1)
             j = np.clip((pts[:, 1] - FLOOR_Y[0]).astype(int), 0, ny - 1)
             np.maximum.at(hm, (i, j), pts[:, 2] + self.surfels.voxel)
-        return maximum_filter(hm, size=5)
+        return maximum_filter(hm, size=self.hm_dilate)
 
     @staticmethod
     def _hm_at(hm: np.ndarray, xy: np.ndarray) -> np.ndarray:
@@ -677,6 +682,7 @@ class Mission:
                                        max_inc_deg=float(sw.get("max_incidence_deg", 70)),
                                        finest_step=self.finest[unit])
                 if len(cand.visible):
+                    cand.capture_s /= max(1, len(self.sensors_of[unit]))  # heads sweep side by side
                     out.append(cand)
         return out
 
@@ -712,10 +718,13 @@ class Mission:
                                      travel_time=self.crane_travel_time, min_gain_per_s=self.stop_gain() / 60.0)
         return nbv.order_route(batch, self.est[unit][:2])
 
-    def station_windows(self, rec: StationRecord, max_inc_deg: float):
+    def station_windows(self, rec: StationRecord, max_inc_deg: float, share: np.ndarray | None = None):
         """Capture windows (SENSOR frame) for the under-sampled surfels seen from this station:
-        a single azimuth sweep split into runs of constant step (see nbv.sweep_plan)."""
+        a single azimuth sweep split into runs of constant step (see nbv.sweep_plan).
+        `share` limits the work to some surfels (one head's part when a carrier has several)."""
         c, nrm, area, frac, valid, need = self._need(rec.unit)
+        if share is not None:
+            need = need & share
         finest = self.finest[rec.unit]
         T = np.asarray(rec.T_world_sensor)
         Ti = se3.inv(T)
@@ -768,22 +777,39 @@ class Mission:
                 return False
         elif not self.crane_go(unit, cand.base):
             return False
-        ok, rec = self.localize(unit)
-        if not ok:
+        # every head on the carrier takes its own position from the survey targets
+        recs = []
+        for sensor in self.sensors_of[unit]:
+            ok, r = self.localize(unit, sensor)
+            if ok:
+                recs.append(r)
+        if not recs:
             return False
+        rec = recs[0]
         if cand.explore:
             self.look_around(rec)
         sig_max = float(self.cfg["export"].get("max_predicted_sigma_m", 0.0025)) * 0.6
         n_pts = 0
-        for w in self.station_windows(rec, float(sw.get("max_incidence_deg", 70))):
-            for _pb, world, sigma in self.capture_all(rec, w, "detail"):
-                n_pts += len(world)
-                keep = self._near_object(world, sigma)
-                self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3],
-                                        sigma=sigma[keep], sigma_max=sig_max)
-                if self.kind[unit] == "rover":
-                    self.grid.mark_points(world[keep], z_max=2.1)
-                self.update_maps(rec, world, sigma)
+        # Heads working side by side split the surface: each takes the part nearest to it, so each
+        # sweeps about half the azimuth and the station takes about half the time.
+        shares = [None]
+        if len(recs) > 1:
+            c = self.surfels.arrays()[0]
+            org = np.array([np.asarray(r.T_world_sensor)[:3, 3] for r in recs])
+            nearest = np.argmin(np.linalg.norm(c[:, None, :] - org[None], axis=2), axis=1)
+            shares = [nearest == i for i in range(len(recs))]
+        plans = [(r, self.station_windows(r, float(sw.get("max_incidence_deg", 70)), sh))
+                 for r, sh in zip(recs, shares)]
+        for rec_i, windows in plans:
+            for w in windows:
+                for _pb, world, sigma in self.capture_all(rec_i, w, "detail"):
+                    n_pts += len(world)
+                    keep = self._near_object(world, sigma)
+                    self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec_i.T_world_sensor)[:3, 3],
+                                            sigma=sigma[keep], sigma_max=sig_max)
+                    if self.kind[unit] == "rover":
+                        self.grid.mark_points(world[keep], z_max=2.1)
+                    self.update_maps(rec_i, world, sigma)
         self.log(f"[station] {unit} #{len(self.stations)} t={self.clock[unit] / 60:.1f} min, {n_pts / 1e6:.1f} M pts, "
                  f"sigma_pos {rec.sigma_pos_m * 1e3:.2f} mm")
         return True

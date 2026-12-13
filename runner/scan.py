@@ -232,7 +232,7 @@ def _decimate(events: list[dict], cap: int) -> list[dict]:
 
 def _fleet_defaults(repo_root: Path = REPO_ROOT) -> dict:
     """Fleet size from config/fleet.yaml (falls back to one rover, no crane)."""
-    out = {"rovers": 1, "crane": 0}
+    out = {"rovers": 1, "crane": 0, "crane_heads": 1}
     try:
         import yaml
 
@@ -266,6 +266,10 @@ def _normalise_timeline(events: list[dict], mast_z: float = 1.60) -> list[dict]:
         elif ev == "capture":
             p = last.get(unit, [0, 0, 0, 0, 0, 0])
             z = p[2] if abs(p[2]) > 1 else mast.get(unit, mast_z)
+            o = e.get("origin")  # where the instrument really was (several heads share one carrier)
+            if isinstance(o, list) and len(o) == 3:
+                p = [o[0], o[1], o[2], 0.0, 0.0, p[5]]
+                z = o[2]
             out.append({"type": "capture", "t": e.get("t1"), "t_start": e.get("t0"), "t_end": e.get("t1"),
                         "duration_s": (e.get("t1", 0) - e.get("t0", 0)), "unit": unit, "sensor_id": e.get("sensor"),
                         "packet_id": e.get("packet_id"), "n_points": e.get("n_points"),
@@ -361,6 +365,8 @@ def run(args) -> int:
         str(args.rovers),
         "--crane",
         str(args.crane),
+        "--crane-heads",
+        str(args.crane_heads),
     ]
     ctl_cmd = [py, "-m", args.ctrl_module, "--endpoint", endpoint, "--out", str(run_dir / "controller")]
     base_env = dict(os.environ, PYTHONUNBUFFERED="1")
@@ -473,6 +479,8 @@ def main(argv=None) -> int:
     fleet = _fleet_defaults()
     ap.add_argument("--rovers", type=int, default=fleet["rovers"], help="default from config/fleet.yaml")
     ap.add_argument("--crane", type=int, default=fleet["crane"], help="default from config/fleet.yaml")
+    ap.add_argument("--crane-heads", type=int, default=fleet["crane_heads"],
+                    help="scanners under the crane hook; default from config/fleet.yaml")
     ap.add_argument("--no-eval", action="store_true")
     ap.add_argument("--quality", choices=["full", "fast"], default="full",
                     help="full = 3 mm scan (default); fast = coarse preview, see config/mission.yaml profiles")

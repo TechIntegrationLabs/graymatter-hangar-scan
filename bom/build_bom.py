@@ -132,7 +132,8 @@ def eval_qty(expr, names: dict) -> int:
 def load_items(items_path: Path = ITEMS_PATH, root: Path = ROOT) -> Context:
     fleet = load_fleet(root)
     ctx = Context(rovers=int(fleet["rovers"]), crane=int(fleet["crane"]), spheres=count_spheres(root))
-    names = {"rovers": ctx.rovers, "crane": ctx.crane, "spheres": ctx.spheres}
+    names = {"rovers": ctx.rovers, "crane": ctx.crane, "spheres": ctx.spheres,
+             "crane_heads": ctx.crane * int(fleet.get("crane_heads", 1) or 1)}
     raw = yaml.safe_load(items_path.read_text(encoding="utf-8"))["items"]
     for r in raw:
         price = float(r["unit_price"])

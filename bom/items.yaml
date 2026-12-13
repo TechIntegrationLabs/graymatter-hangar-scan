@@ -104,7 +104,7 @@ items:
     category: sensor
     item: Terrestrial laser scanner on the crane hook
     make_model: Leica RTC700
-    qty: crane
+    qty: crane_heads
     unit_price: 130000
     low: 115000
     high: 140000

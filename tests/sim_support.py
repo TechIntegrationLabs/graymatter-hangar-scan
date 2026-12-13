@@ -64,8 +64,8 @@ def write_binary_stl(mesh: trimesh.Trimesh, path: Path, header: bytes = b"") -> 
     return Path(path)
 
 
-def make_sim(run_dir, object_mesh=None, rovers=1, crane=0, seed=0, hangar=None):
+def make_sim(run_dir, object_mesh=None, rovers=1, crane=0, seed=0, hangar=None, crane_heads=1):
     from sim.server import Simulator
 
     world = make_world(object_mesh, hangar=hangar, seed=seed)
-    return Simulator(run_dir, None, seed=seed, rovers=rovers, crane=crane, world=world)
+    return Simulator(run_dir, None, seed=seed, rovers=rovers, crane=crane, world=world, crane_heads=crane_heads)

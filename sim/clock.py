@@ -19,6 +19,11 @@ class MissionClock:
         self._t[unit_id] += float(dt)
         return self._t[unit_id]
 
+    def reach(self, unit_id: str, t: float) -> float:
+        """Move a unit's clock forward to t if it is not there yet (instruments working side by side)."""
+        self._t[unit_id] = max(self._t[unit_id], float(t))
+        return self._t[unit_id]
+
     def mission_time(self) -> float:
         return max(self._t.values(), default=0.0)
 

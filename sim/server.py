@@ -58,6 +58,7 @@ DOCKS = [
     (-18.0, -33.0, math.pi / 2), (18.0, 33.0, -math.pi / 2), (18.0, -33.0, math.pi / 2), (-18.0, 33.0, -math.pi / 2),
 ]  # fmt: skip
 CRANE_LIMITS = {"bx": (-38.0, 38.0), "ty": (-34.0, 34.0)}
+CRANE_HEAD_SPACING_M = 3.0  # [ASM] distance between scanners on the spreader beam under the hook
 CRANE_MAX_Z = 20.0  # [ASM] hook cannot rise into the runway girders
 
 
@@ -70,6 +71,7 @@ class Simulator:
         rovers: int = 1,
         crane: int = 0,
         world: World | None = None,
+        crane_heads: int = 1,
         collision: CollisionWorld | None = None,
     ):
         self.t_wall0 = time.time()
@@ -89,6 +91,9 @@ class Simulator:
         self.finished = False
         self._tilt_n = 0
 
+        self.arrival: dict[str, float] = {}  # when each carrier last came to rest
+        self.sensor_free: dict[str, float] = {}  # when each instrument finished its last job
+        self.unit_sensors: dict[str, list[str]] = {}
         plat, sens = self.cfg["platforms"], self.cfg["sensors"]
         rcfg, hcfg = plat["ranger_mini"], plat["hangar_crane"]
         self.unit_info: list[UnitInfo] = []
@@ -100,38 +105,62 @@ class Simulator:
             u = Rover(uid, rcfg, DOCKS[i], seed, self.col, mast_height=float(mnt["height_m"]))
             u.scanner_runtime_h = float(sens["RTC500"]["power"]["runtime_h"])
             mount = se3.from_xyz_rpy(0.0, 0.0, u.mast_height, 0, 0, 0)
-            self._add_unit(u, "RTC500", mount, rcfg["product"], f"tls_{n_sensors}", DOCKS[i])
+            self._add_unit(u, "RTC500", {f"tls_{n_sensors}": mount}, rcfg["product"], DOCKS[i])
             # the part of the dome hidden by the rover's own deck returns nothing
             self.sensors[f"tls_{n_sensors}"].el_floor = math.radians(float(mnt.get("el_floor_deg", -60.0)))
             n_sensors += 1
         for j in range(int(crane)):
             uid = f"crane_{j}"
-            u = Crane(uid, hcfg, float(sens["RTC700"]["sim"]["sway_residual_m"]), seed, self.col)
-            mount = se3.from_xyz_rpy(0.0, 0.0, 0.0, math.pi, 0.0, 0.0)  # inverted
+            # one inverted scanner per head, spaced along a spreader beam under the hook block
+            heads = max(1, min(int(crane_heads), 4))
+            offs = [(h - (heads - 1) / 2.0) * CRANE_HEAD_SPACING_M for h in range(heads)]
+            u = Crane(uid, hcfg, float(sens["RTC700"]["sim"]["sway_residual_m"]), seed, self.col, head_offsets_y=offs)
+            mounts = {f"tls_{n_sensors + h}": se3.from_xyz_rpy(0.0, o, 0.0, math.pi, 0.0, 0.0)
+                      for h, o in enumerate(offs)}
             start = tuple(float(v) for v in u.est)
-            self._add_unit(u, "RTC700", mount, hcfg["product"], f"tls_{n_sensors}", start)
-            n_sensors += 1
+            self._add_unit(u, "RTC700", mounts, hcfg["product"], start)
+            n_sensors += heads
         for uid, u in self.units.items():
             self.logs.timeline({"ev": "init", "t": 0.0, "unit": uid, "kind": u.kind, "pose": u.pose6(),
                                 "mast_z": float(getattr(u, "mast_height", 0.0))})
 
-    def _add_unit(self, unit, sensor_key, mount, carrier_product, sensor_id, start_est):
+    def _add_unit(self, unit, sensor_key, mounts: dict, carrier_product, start_est):
         scfg = self.cfg["sensors"][sensor_key]
         self.units[unit.unit_id] = unit
         self.clock.add_unit(unit.unit_id)
-        self.sensors[sensor_id] = TLS(
-            sensor_id, unit, TLSParams.from_cfg(scfg), self.world, mount, self.seed
-        )
+        self.arrival[unit.unit_id] = 0.0
+        self.unit_sensors[unit.unit_id] = list(mounts)
+        for sensor_id, mount in mounts.items():
+            self.sensors[sensor_id] = TLS(
+                sensor_id, unit, TLSParams.from_cfg(scfg), self.world, mount, self.seed
+            )
+            self.sensor_free[sensor_id] = 0.0
+        n = len(mounts)
         self.unit_info.append(
             UnitInfo(
                 unit_id=unit.unit_id,
                 kind=unit.kind,
-                product=f"{carrier_product} + {scfg['product']}",
-                sensor_ids=[sensor_id],
-                sensor_mounts={sensor_id: [float(v) for v in mount.reshape(-1)]},
+                product=f"{carrier_product} + {f'{n} x ' if n > 1 else ''}{scfg['product']}",
+                sensor_ids=list(mounts),
+                sensor_mounts={sid: [float(v) for v in mnt.reshape(-1)] for sid, mnt in mounts.items()},
                 start_estimate=[float(v) for v in start_est],
             )
         )
+
+    # Instruments on one carrier work side by side: each starts when it is free and the carrier
+    # has arrived, and the carrier's clock is the latest end. With one instrument this is the
+    # plain "advance the unit's clock" rule.
+    def _instrument_start(self, tls) -> float:
+        uid = tls.unit.unit_id
+        if len(self.unit_sensors[uid]) <= 1:
+            return self.clock.now(uid)
+        return max(self.sensor_free[tls.sensor_id], self.arrival[uid])
+
+    def _instrument_end(self, tls, t0: float, dur: float) -> float:
+        t1 = float(t0) + float(dur)
+        self.sensor_free[tls.sensor_id] = t1
+        self.clock.reach(tls.unit.unit_id, t1)
+        return t1
 
     # ------------------------------------------------------------------ helpers
     def _others(self, uid: str):
@@ -195,6 +224,7 @@ class Simulator:
         dur = out.duration
         u.consume(active_s=dur)
         t1 = self.clock.advance(uid, dur)
+        self.arrival[uid] = t1
         self.logs.span(uid, t0, t1, lambda dt: u.pose_at(out, dt))
         self.logs.timeline({"ev": "move_end", "t": t1, "unit": uid, "pose": u.pose6()})
         safety = [self._log_collision(uid, t1, out.hits)] if out.hits else []
@@ -259,7 +289,7 @@ class Simulator:
         uid = tls.unit.unit_id
         if tls.unit.battery_soc() <= 0.0:
             return self._ack(False, uid, "battery depleted")
-        t0 = self.clock.now(uid)
+        t0 = self._instrument_start(tls)
         T = tls.true_pose()
         obs = tls.scan_targets()
         wanted = set(cmd.target_ids or ())
@@ -268,7 +298,7 @@ class Simulator:
         dur = tls.targets_duration(len(wanted) if wanted else len(obs), tls.settle_due())
         tls.last_scanned_setup = tls.unit.setup_id
         tls.unit.consume(active_s=dur, scan_s=dur)
-        t1 = self.clock.advance(uid, dur)
+        t1 = self._instrument_end(tls, t0, dur)
         self.stats["target_scans"] += 1
         self.logs.gt_pose({"t": t0, "unit": uid, "sensor": tls.sensor_id, "kind": "targets",
                            "T_world_sensor": T.reshape(-1).tolist(), "n_obs": len(obs)})  # fmt: skip
@@ -289,7 +319,7 @@ class Simulator:
         vals = (cmd.az_min, cmd.az_max, cmd.el_min, cmd.el_max, cmd.step)
         if not all(math.isfinite(v) for v in vals):
             return self._ack(False, uid, "non-finite capture window")
-        t0 = self.clock.now(uid)
+        t0 = self._instrument_start(tls)
         T = tls.true_pose()
         w0 = time.time()
         try:
@@ -301,7 +331,7 @@ class Simulator:
         dur = tls.duration(res.n_cols, res.n_rays, n, tls.settle_due())
         tls.last_scanned_setup = tls.unit.setup_id
         tls.unit.consume(active_s=dur, scan_s=dur)
-        t1 = self.clock.advance(uid, dur)
+        t1 = self._instrument_end(tls, t0, dur)
         pid, prev = self.next_pid, self.chain_hash
         self.next_pid += 1
         digest = signing.payload_digest(pid, tls.sensor_id, t1, res.xyz)
@@ -317,7 +347,7 @@ class Simulator:
         self.logs.span(uid, t0, t1, lambda dt: tls.unit.pose6())
         self.logs.timeline({"ev": "capture", "t0": t0, "t1": t1, "unit": uid, "sensor": tls.sensor_id,
                             "packet_id": pid, "az": list(res.az), "el": list(res.el), "step": cmd.step,
-                            "n_points": n})  # fmt: skip
+                            "n_points": n, "origin": [float(v) for v in T[:3, 3]]})  # fmt: skip
         return PointBatch(
             packet_id=pid, prev_hash=prev, hmac=mac, sensor_id=tls.sensor_id, t=t1,
             xyz=res.xyz, quality=res.quality, mixed=res.mixed,
@@ -379,9 +409,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rovers", type=int, default=1)
     ap.add_argument("--crane", type=int, default=0)
+    ap.add_argument("--crane-heads", type=int, default=1, help="scanners under the crane hook (1 to 4)")
     ap.add_argument("--idle-timeout", type=float, default=3600.0)
     a = ap.parse_args(argv)
-    sim = Simulator(a.run, a.object, a.seed, a.rovers, a.crane)
+    sim = Simulator(a.run, a.object, a.seed, a.rovers, a.crane, crane_heads=a.crane_heads)
     serve(sim, a.endpoint, a.idle_timeout)
     return 0
 

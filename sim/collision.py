@@ -47,6 +47,18 @@ CRANE_PARTS = (
 )
 
 
+def crane_parts(head_offsets_y=(0.0,)):
+    """Hook frame with one scanner per offset along the spreader beam (carrier y axis)."""
+    offs = [float(o) for o in head_offsets_y]
+    if len(offs) <= 1:
+        return CRANE_PARTS
+    span = max(offs) - min(offs) + 0.3
+    parts = [(f"scanner_{i}", lambda: fcl.Cylinder(0.12, 0.36), _off(0, o, 0.0)) for i, o in enumerate(offs)]
+    parts.append(("beam", lambda: fcl.Box(0.20, span, 0.20), _off(0, 0.5 * (max(offs) + min(offs)), 0.28)))
+    parts.append(("head", lambda: fcl.Cylinder(0.30, 0.60), _off(0, 0, 0.45)))
+    return tuple(parts)
+
+
 @dataclass
 class Hit:
     part: str  # e.g. "rover_0/scanner"
@@ -81,9 +93,9 @@ class CollisionWorld:
     def make_rover_proxy(self, unit_id: str, mast_height: float = 1.60) -> UnitProxy:
         return UnitProxy(unit_id, rover_parts(mast_height))
 
-    def make_crane_proxy(self, unit_id: str) -> UnitProxy:
+    def make_crane_proxy(self, unit_id: str, head_offsets_y=(0.0,)) -> UnitProxy:
         # crane runs on its own rails inside the hangar structure: hangar mesh is not checked
-        return UnitProxy(unit_id, CRANE_PARTS, check_hangar=False)
+        return UnitProxy(unit_id, crane_parts(head_offsets_y), check_hangar=False)
 
     def _pair(self, a, b) -> tuple[float, tuple] | None:
         res = fcl.CollisionResult()

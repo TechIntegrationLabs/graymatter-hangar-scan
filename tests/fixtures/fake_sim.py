@@ -26,6 +26,7 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--rovers", type=int, default=1)
     ap.add_argument("--crane", type=int, default=0)
+    ap.add_argument("--crane-heads", type=int, default=1)
     a = ap.parse_args(argv)
     run = Path(a.run)
     run.mkdir(parents=True, exist_ok=True)

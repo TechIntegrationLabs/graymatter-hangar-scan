@@ -34,7 +34,8 @@ class CraneOutcome:
 class Crane:
     kind = "crane"
 
-    def __init__(self, unit_id: str, cfg: dict, sway_sigma_m: float, seed: int, col: CollisionWorld):
+    def __init__(self, unit_id: str, cfg: dict, sway_sigma_m: float, seed: int, col: CollisionWorld,
+                 head_offsets_y=(0.0,)):
         self.unit_id = unit_id
         self.cfg = cfg
         self.seed = seed
@@ -55,7 +56,7 @@ class Crane:
         en = cfg["encoder_noise"]
         self.sig_xy, self.sig_z = float(en["sigma_xy_m"]), float(en["sigma_z_m"])
         self.sig_rp, self.sig_head = float(en["sigma_roll_pitch_rad"]), float(en["sigma_heading_rad"])
-        self.proxy: UnitProxy = col.make_crane_proxy(unit_id)
+        self.proxy: UnitProxy = col.make_crane_proxy(unit_id, head_offsets_y)
         self.proxy.set_pose(self.carrier_T())
 
     def state_to_T(self, x: np.ndarray) -> np.ndarray:
