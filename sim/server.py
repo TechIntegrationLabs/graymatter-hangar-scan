@@ -319,6 +319,8 @@ class Simulator:
         vals = (cmd.az_min, cmd.az_max, cmd.el_min, cmd.el_max, cmd.step)
         if not all(math.isfinite(v) for v in vals):
             return self._ack(False, uid, "non-finite capture window")
+        if cmd.step < tls.p.min_step * (1 - 1e-6):  # the instrument has no finer setting than this
+            return self._ack(False, uid, f"step {cmd.step:.6f} rad is finer than the scanner's finest setting")
         t0 = self._instrument_start(tls)
         T = tls.true_pose()
         w0 = time.time()
@@ -377,7 +379,7 @@ class Simulator:
         self.logs.close(rep)
 
 
-def serve(sim: Simulator, endpoint: str, idle_timeout_s: float = 3600.0) -> None:
+def serve(sim: Simulator, endpoint: str, idle_timeout_s: float = 6 * 3600.0) -> None:
     from common.transport import Server
 
     srv = Server(endpoint)
@@ -410,7 +412,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rovers", type=int, default=1)
     ap.add_argument("--crane", type=int, default=0)
     ap.add_argument("--crane-heads", type=int, default=1, help="scanners under the crane hook (1 to 4)")
-    ap.add_argument("--idle-timeout", type=float, default=3600.0)
+    ap.add_argument("--idle-timeout", type=float, default=6 * 3600.0)
     a = ap.parse_args(argv)
     sim = Simulator(a.run, a.object, a.seed, a.rovers, a.crane, crane_heads=a.crane_heads)
     serve(sim, a.endpoint, a.idle_timeout)

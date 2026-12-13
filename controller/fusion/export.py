@@ -27,7 +27,7 @@ from controller.fusion.store import RawPointStore
 DEFAULTS = {
     "max_predicted_sigma_m": 0.0025,
     "voxel_m": 0.0015,
-    "min_spacing_m": 0.0022,
+    "min_spacing_m": 0.0026,
     "preview_points": 2_000_000,
     "max_incidence_deg": 75.0,
     "normal_voxel_m": 0.005,

@@ -73,6 +73,7 @@ class TLSParams:
     tgt_max: float
     pts_per_s: float
     full_dome_s: float
+    min_step: float = 0.0  # finest angular step the product offers (datasheet)
 
     @classmethod
     def from_cfg(cls, c: dict) -> TLSParams:
@@ -98,6 +99,7 @@ class TLSParams:
             tgt_max=float(c["range"]["target_detection_max_m"]),
             pts_per_s=float(c["rate"]["points_per_s"]),
             full_dome_s=float(c["rate"]["full_dome_s_at_6mm"]),
+            min_step=float(c.get("resolution", {}).get("finest_step_rad", 0.0)),
         )
 
     @property

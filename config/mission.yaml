@@ -34,7 +34,7 @@ export:
   max_predicted_sigma_m: 0.0025
   voxel_m: 0.0015                # keep-best per cell (no centroids)
   capture_voxel_m: 0.0020        # within one capture, keep the best point per cell of this size before storing
-  min_spacing_m: 0.0022          # uniform thinning: every dropped point has a kept point within this distance
+  min_spacing_m: 0.0026          # uniform thinning: every dropped point has a kept point within this distance (box A/B: 2.2 to 2.6 mm costs 0.05 points of coverage, 27 % fewer points)
   preview_points: 2000000
 localization:
   aimed_targets: true            # resect on a chosen subset of survey spheres (faster than a full dome search)

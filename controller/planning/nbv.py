@@ -247,5 +247,53 @@ def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float 
     return runs
 
 
+def split_heads(az, inv_step, bearings, bins: int = 180) -> np.ndarray:
+    """Share one station's work between several scanners hanging from the same carrier.
+
+    A sweep costs time per azimuth column, so the fair split is by azimuth: contiguous arcs
+    about the carrier that each take about the same sweep time. az [P] is the direction of each
+    patch seen from the carrier, inv_step [P] is 1 / (angular step it needs), bearings [N] is
+    the side each scanner hangs on (nan for one at the centre). Each arc goes to the scanner on
+    its own side where there is a choice. Returns the scanner index of every patch.
+    """
+    from itertools import permutations
+
+    az = np.asarray(az, float)
+    n = len(bearings)
+    if n <= 1 or len(az) == 0:
+        return np.zeros(len(az), int)
+    b = np.floor((az + np.pi) / (2 * np.pi) * bins).astype(int) % bins
+    cost = np.zeros(bins)
+    np.maximum.at(cost, b, np.asarray(inv_step, float))
+    total = cost.sum()
+    if total <= 0:
+        return np.zeros(len(az), int)
+    centre = -np.pi + (np.arange(bins) + 0.5) * 2 * np.pi / bins
+    want = np.asarray(bearings, float)
+    best = None
+    for s0 in range(bins):
+        order = (np.arange(bins) + s0) % bins
+        cs = cost[order]
+        mid = np.cumsum(cs) - 0.5 * cs
+        arc = np.minimum((mid / total * n).astype(int), n - 1)  # arc of each bin, in sweep order
+        ang = np.full(n, np.nan)  # the middle of each arc, measured along the sweep
+        width = 0.0  # total angle the arcs span: smallest when no arc straddles an empty stretch
+        for k in range(n):
+            w = np.nonzero((arc == k) & (cs > 0))[0]
+            if len(w):
+                ang[k] = centre[order[w[0]]] + 0.5 * (w[-1] - w[0]) * 2 * np.pi / bins
+                width += (w[-1] - w[0] + 1) * 2 * np.pi / bins
+        for perm in permutations(range(n)):  # perm[k] = scanner that takes arc k
+            miss = 2.0 * width
+            for k, h in enumerate(perm):
+                if np.isfinite(want[h]) and np.isfinite(ang[k]):
+                    miss += abs((ang[k] - want[h] + np.pi) % (2 * np.pi) - np.pi)
+            if best is None or miss < best[0] - 1e-9:
+                head_of_bin = np.empty(bins, int)
+                head_of_bin[order] = np.asarray(perm)[arc]
+                best = (miss, head_of_bin)
+    return best[1][b]
+
+
 def sweep_time(runs) -> float:
     return float(sum((r[1] - r[0]) / r[4] for r in runs) / COLUMN_RATE)
