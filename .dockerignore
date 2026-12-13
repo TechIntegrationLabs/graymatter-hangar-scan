@@ -1,0 +1,15 @@
+.git
+.venv
+.claude
+private
+_import
+prompts
+runs
+dist
+**/__pycache__
+**/*.pyc
+web/node_modules
+web/dist
+web/screenshots
+web/public/sample
+docs/img
