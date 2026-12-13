@@ -1,0 +1,24 @@
+# Maps design variants to finished runs under $HANGAR_RUNS_DIR (default ./runs).
+# Run names are placeholders until the runs exist. Missing runs are skipped with a warning.
+# fleet: rovers, crane (0 or 1), crane_heads (scanners on the crane beam), catwalk (fixed scanners on catwalks).
+variants:
+  V1:
+    label: "Final fleet"
+    fleet: {rovers: 4, crane: 1, crane_heads: 3, catwalk: 0}
+    runs: {box: rat_v1_box, vehicle: rat_v1_vehicle, machine: rat_v1_machine}
+  V4:
+    label: "Rovers only, no crane"
+    fleet: {rovers: 4, crane: 0, crane_heads: 0, catwalk: 0}
+    runs: {box: rat_v4_box, vehicle: rat_v4_vehicle, machine: rat_v4_machine}
+  V3:
+    label: "Crane cluster plus 2 catwalk scanners"
+    fleet: {rovers: 0, crane: 1, crane_heads: 3, catwalk: 2}
+    runs: {box: rat_v3_box, vehicle: rat_v3_vehicle, machine: rat_v3_machine}
+  V7:
+    label: "6 fixed catwalk scanners"
+    fleet: {rovers: 0, crane: 0, crane_heads: 0, catwalk: 6}
+    runs: {box: rat_v7_box, vehicle: rat_v7_vehicle, machine: rat_v7_machine}
+  V0:
+    label: "Final fleet, positions from odometry only"
+    fleet: {rovers: 4, crane: 1, crane_heads: 3, catwalk: 0}
+    runs: {box: rat_v0_box, vehicle: rat_v0_vehicle, machine: rat_v0_machine}
