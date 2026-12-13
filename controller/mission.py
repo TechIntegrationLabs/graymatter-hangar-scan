@@ -39,6 +39,7 @@ from controller.planning.surfels import SurfelModel
 
 REPO = Path(__file__).resolve().parents[1]
 ANGULAR_SIGMA = 4.85e-5 * 1.5  # RTC 10" x realism factor (config/sensors.yaml)
+MAX_RAYS_PER_CAPTURE = 2.0e7  # instrument accepts up to 25 M rays per request
 
 
 def _load_yaml(name: str) -> dict:
@@ -174,6 +175,20 @@ class Mission:
                   sigma_rot_rad=rec.sigma_rot_rad, targets=rec.targets_used, rms_m=rec.rms_m)
         return True, rec
 
+    def capture_all(self, rec: StationRecord, window, purpose: str):
+        """Capture a window, split in azimuth so that no request exceeds the instrument's ray cap."""
+        az0, az1, el0, el1, step = window
+        el0, el1 = max(el0, np.radians(-60.0)), min(el1, np.radians(90.0))
+        if el1 <= el0 or az1 <= az0:
+            return
+        rows = max((el1 - el0) / step, 1.0)
+        n = int(np.ceil((az1 - az0) / step * rows / MAX_RAYS_PER_CAPTURE))
+        edges = np.linspace(az0, az1, max(n, 1) + 1)
+        for a, b in zip(edges[:-1], edges[1:]):
+            out = self.capture(rec, (float(a), float(b), el0, el1, step), purpose)
+            if out is not None and len(out[1]):
+                yield out
+
     def capture(self, rec: StationRecord, window, purpose: str):
         az0, az1, el0, el1, step = window
         el0, el1 = max(el0, np.radians(-60.0)), min(el1, np.radians(90.0))
@@ -202,21 +217,18 @@ class Mission:
     # ------------------------------------------------------------------ discovery
     def discovery_scan(self, rec: StationRecord, step: float):
         win = (-np.pi, np.pi, np.radians(-60.0), np.radians(90.0), step)
-        out = self.capture(rec, win, "discovery")
-        if out is None:
-            return
-        pb, world, sigma = out
-        floor = np.abs(world[:, 2]) < 0.03
-        self.grid.mark_observed(world[floor, :2])
-        fg = extract_foreground(pb, rec.pose, self.map, target_xyz=self.target_xyz,
-                                margin_m=float(self.cfg["discovery"].get("foreground_margin_m", 0.08)))
-        mask = fg.fg_mask | fg.floor_mask
-        pts = fg.world[mask].astype(np.float64)
-        self.roi_acc.add(len(self.stations) - 1, pts)
-        self.log(f"[discovery] station {len(self.stations)}: {len(world)} returns, {len(pts)} foreground")
-        if len(pts):
-            self.grid.mark_points(pts, z_max=2.1)
-            self.surfels.add_points(pts, sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3], sigma=sigma[mask])
+        for pb, world, sigma in self.capture_all(rec, win, "discovery"):
+            floor = np.abs(world[:, 2]) < 0.03
+            self.grid.mark_observed(world[floor, :2])
+            fg = extract_foreground(pb, rec.pose, self.map, target_xyz=self.target_xyz,
+                                    margin_m=float(self.cfg["discovery"].get("foreground_margin_m", 0.08)))
+            mask = fg.fg_mask | fg.floor_mask
+            pts = fg.world[mask].astype(np.float64)
+            self.roi_acc.add(len(self.stations) - 1, pts)
+            self.log(f"[discovery] station {len(self.stations)}: {len(world)} returns, {len(pts)} foreground")
+            if len(pts):
+                self.grid.mark_points(pts, z_max=2.1)
+                self.surfels.add_points(pts, sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3], sigma=sigma[mask])
 
     def update_roi(self):
         r = self.roi_acc.compute()
@@ -388,17 +400,14 @@ class Mission:
                 if not ok:
                     continue
                 for w in self.station_windows(rec, float(sw.get("max_incidence_deg", 70))):
-                    out = self.capture(rec, w, "detail")
-                    if out is None or len(out[1]) == 0:
-                        continue
-                    pb, world, sigma = out
-                    keep = self._near_object(world)
-                    self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3],
-                                            sigma=sigma[keep], sigma_max=float(self.cfg["export"].get(
-                                                "max_predicted_sigma_m", 0.0025)) * 0.6)
-                    self.grid.mark_points(world[keep], z_max=2.1)
-                    floor = np.abs(world[:, 2]) < 0.03
-                    self.grid.mark_observed(world[floor, :2])
+                    for _pb, world, sigma in self.capture_all(rec, w, "detail"):
+                        keep     = self._near_object(world)
+                        self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3],
+                                                sigma=sigma[keep], sigma_max=float(self.cfg["export"].get(
+                                                    "max_predicted_sigma_m", 0.0025)) * 0.6)
+                        self.grid.mark_points(world[keep], z_max=2.1)
+                        floor = np.abs(world[:, 2]) < 0.03
+                        self.grid.mark_observed(world[floor, :2])
             est1 = self.surfels.estimated_coverage()
             gain_rate = (est1["estimated_well_sampled_m2"] - est0) / max((self.mission_time - t0) / 60.0, 1e-6)
             self.log(f"[nbv] round {rnd}: est. well-sampled {est1['estimated_well_sampled_m2']:.1f} m2 "
