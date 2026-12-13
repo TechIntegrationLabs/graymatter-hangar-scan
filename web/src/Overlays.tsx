@@ -23,6 +23,41 @@ export function sensorColor(run: Run | null, id: number): string {
 export const SENSOR_COLORS = ["#22d3ee", "#3b82f6", "#22c55e", "#f59e0b", "#94a3b8", "#14b8a6", "#84cc16", "#fb923c", "#38bdf8", "#e2e8f0"];
 
 // ---------------------------------------------------------------- hangar
+/**
+ * Clipping planes shared by the hangar shell and its light strips. In cutaway mode the roof is off and
+ * the walls that face the camera are cut away every frame, so the far walls stay solid and lit.
+ */
+const HANGAR_PLANES: THREE.Plane[] = [];
+const WALL_X = 38;
+const WALL_Y = 34;
+
+function shadeHangar(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = src.index ? src.toNonIndexed() : src.clone();
+  g.computeVertexNormals();
+  const pos = g.getAttribute("position") as THREE.BufferAttribute;
+  const nrm = g.getAttribute("normal") as THREE.BufferAttribute;
+  const col = new Float32Array(pos.count * 3);
+  const low = new THREE.Color("#1d3138");
+  const mid = new THREE.Color("#35525b");
+  const high = new THREE.Color("#22363d");
+  const deck = new THREE.Color("#4c6a70");
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    const nz = Math.abs(nrm.getZ(i));
+    const f = Math.min(Math.max(z / 22, 0), 1);
+    if (f < 0.5) c.copy(low).lerp(mid, f / 0.5);
+    else c.copy(mid).lerp(high, (f - 0.5) / 0.5);
+    // horizontal faces above the floor (catwalk decks, girder tops) read a little lighter
+    if (nz > 0.8 && z > 1) c.lerp(deck, 0.55);
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 export function Hangar() {
   const show = useStore((s) => s.layers.hangar);
   const mode = useStore((s) => s.roofMode);
@@ -32,42 +67,138 @@ export function Hangar() {
     gltf.scene.traverse((o) => {
       if (!g && (o as THREE.Mesh).isMesh) g = (o as THREE.Mesh).geometry;
     });
-    return g as THREE.BufferGeometry | null;
+    return g ? shadeHangar(g) : null;
   }, [gltf]);
-  const material = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({
-      color: "#7c8ba1",
-      transparent: true,
-      opacity: 0.2,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      flatShading: true,
-      metalness: 0,
-      roughness: 0.9,
-    });
-    return m;
+  const material = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        side: THREE.DoubleSide,
+        flatShading: true,
+        metalness: 0.15,
+        roughness: 0.82,
+        clippingPlanes: HANGAR_PLANES,
+      }),
+    [],
+  );
+  const strips = useMemo(() => {
+    // ceiling light bars along the walls, as in a real hangar; drawn as small emissive boxes
+    const out: { p: [number, number, number]; r: number }[] = [];
+    for (let x = -32; x <= 32; x += 8) for (const y of [-35.6, 35.6]) for (const z of [9.5, 16.5]) out.push({ p: [x, y, z], r: 0 });
+    for (let y = -28; y <= 28; y += 8) for (const x of [-39.6, 39.6]) for (const z of [9.5, 16.5]) out.push({ p: [x, y, z], r: Math.PI / 2 });
+    return out;
   }, []);
+  const stripMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#d9f7ef", clippingPlanes: HANGAR_PLANES, toneMapped: false }), []);
+  const stripRef = useRef<THREE.InstancedMesh>(null);
   useEffect(() => {
-    const planes: THREE.Plane[] = [];
-    if (mode !== "full") planes.push(new THREE.Plane(new THREE.Vector3(0, 0, -1), ROOF_Z));
-    if (mode === "cutaway") planes.push(new THREE.Plane(new THREE.Vector3(0, 1, 0), 33.5));
-    material.clippingPlanes = planes;
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    strips.forEach((s, i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), s.r);
+      m.compose(new THREE.Vector3(...s.p), q, new THREE.Vector3(1, 1, 1));
+      stripRef.current?.setMatrixAt(i, m);
+    });
+    if (stripRef.current) stripRef.current.instanceMatrix.needsUpdate = true;
+  }, [strips, show]);
+  const key = useRef("");
+  useFrame(({ camera }) => {
+    const parts: string[] = [];
+    if (mode !== "full") parts.push("roof");
+    if (mode === "cutaway") {
+      const { x, y } = camera.position;
+      if (x < -WALL_X - 1) parts.push("x-");
+      if (x > WALL_X + 1) parts.push("x+");
+      if (y < -WALL_Y - 1) parts.push("y-");
+      if (y > WALL_Y + 1) parts.push("y+");
+    }
+    const k = parts.join(",");
+    if (k === key.current) return;
+    key.current = k;
+    HANGAR_PLANES.length = 0;
+    for (const p of parts) {
+      if (p === "roof") HANGAR_PLANES.push(new THREE.Plane(new THREE.Vector3(0, 0, -1), ROOF_Z));
+      if (p === "x-") HANGAR_PLANES.push(new THREE.Plane(new THREE.Vector3(1, 0, 0), WALL_X));
+      if (p === "x+") HANGAR_PLANES.push(new THREE.Plane(new THREE.Vector3(-1, 0, 0), WALL_X));
+      if (p === "y-") HANGAR_PLANES.push(new THREE.Plane(new THREE.Vector3(0, 1, 0), WALL_Y));
+      if (p === "y+") HANGAR_PLANES.push(new THREE.Plane(new THREE.Vector3(0, -1, 0), WALL_Y));
+    }
     material.needsUpdate = true;
-  }, [mode, material]);
+    stripMat.needsUpdate = true;
+  });
   if (!show || !geometry) return null;
-  return <mesh geometry={geometry} material={material} renderOrder={1} />;
+  return (
+    <>
+      <mesh geometry={geometry} material={material} renderOrder={1} />
+      <instancedMesh ref={stripRef} args={[undefined, stripMat, strips.length]} frustumCulled={false}>
+        <boxGeometry args={[2.6, 0.12, 0.22]} />
+      </instancedMesh>
+    </>
+  );
+}
+
+let _floorTex: THREE.CanvasTexture | null = null;
+/** Painted hangar floor: sealed concrete, a 4 m grid, a parking box with bay numbers and a centre line. */
+function floorTexture(): THREE.CanvasTexture {
+  if (_floorTex) return _floorTex;
+  const W = 80, H = 72, k = 24;
+  const c = document.createElement("canvas");
+  c.width = W * k;
+  c.height = H * k;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(c.width / 2, c.height / 2, 40, c.width / 2, c.height / 2, c.width * 0.62);
+  grad.addColorStop(0, "#223239");
+  grad.addColorStop(1, "#131f25");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, c.width, c.height);
+  // concrete slabs, 8 m joints, and faint speckle
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 9000; i++) {
+    g.fillStyle = `rgba(${rnd() > 0.5 ? "255,255,255" : "0,0,0"},${0.025 + rnd() * 0.03})`;
+    g.fillRect(rnd() * c.width, rnd() * c.height, 2 + rnd() * 3, 2 + rnd() * 3);
+  }
+  const X = (x: number) => (x + W / 2) * k;
+  const Y = (y: number) => (H / 2 - y) * k;
+  g.strokeStyle = "rgba(160,200,205,0.10)";
+  g.lineWidth = 2;
+  for (let x = -40; x <= 40; x += 4) { g.beginPath(); g.moveTo(X(x), 0); g.lineTo(X(x), c.height); g.stroke(); }
+  for (let y = -36; y <= 36; y += 4) { g.beginPath(); g.moveTo(0, Y(y)); g.lineTo(c.width, Y(y)); g.stroke(); }
+  // parking box (muted yellow paint), dashed centre line and bay ticks with numbers
+  g.strokeStyle = "rgba(214,190,96,0.42)";
+  g.lineWidth = 0.22 * k;
+  g.strokeRect(X(-35), Y(31), 70 * k, 62 * k);
+  g.setLineDash([2 * k, 1.5 * k]);
+  g.lineWidth = 0.12 * k;
+  g.strokeStyle = "rgba(214,190,96,0.30)";
+  g.beginPath(); g.moveTo(X(-35), Y(0)); g.lineTo(X(35), Y(0)); g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = "rgba(200,225,228,0.30)";
+  g.font = `700 ${1.4 * k}px Arial`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  let n = 21;
+  for (let x = -32; x <= 32; x += 8) {
+    g.fillRect(X(x) - 0.06 * k, Y(-31) - 1.6 * k, 0.12 * k, 1.6 * k);
+    g.fillText(String(n++), X(x), Y(-33));
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  _floorTex = t;
+  return t;
 }
 
 export function Floor() {
   const grid = useStore((s) => s.layers.grid);
+  const tex = useMemo(() => floorTexture(), []);
   return (
     <>
-      <mesh position={[0, 0, -0.02]} receiveShadow>
+      <mesh position={[0, 0, 0.012]} receiveShadow>
         <planeGeometry args={[80, 72]} />
-        <meshStandardMaterial color="#0f1a2c" roughness={1} />
+        <meshStandardMaterial map={tex} roughness={0.78} metalness={0.05} />
       </mesh>
       {grid && (
-        <gridHelper args={[80, 40, "#2b4a6b", "#1b2d46"]} rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0]} scale={[1, 1, 0.9]} />
+        <gridHelper args={[80, 40, "#2c4a50", "#1c3036"]} rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.02]} scale={[1, 1, 0.9]} />
       )}
     </>
   );

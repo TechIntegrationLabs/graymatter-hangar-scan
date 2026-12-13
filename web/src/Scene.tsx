@@ -48,6 +48,23 @@ function CameraRig({ run }: { run: Run }) {
     if (preset === "overview") {
       camera.position.set(narrow ? -70 : -52, narrow ? -90 : -66, narrow ? 62 : 44);
       c.target.set(0, 0, 6);
+    } else if (preset === "object") {
+      // frame the measured preview cloud (the controller's own points, not ground truth)
+      const cl = useStore.getState().cloud;
+      if (cl && cl.n > 0) {
+        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        const step = Math.max(1, Math.floor(cl.n / 20000));
+        for (let i = 0; i < cl.n; i += step) for (let k = 0; k < 3; k++) {
+          const v = cl.pos[i * 3 + k];
+          if (v < lo[k]) lo[k] = v;
+          if (v > hi[k]) hi[k] = v;
+        }
+        const cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2, cz = (lo[2] + hi[2]) / 2;
+        const r = Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 2.5);
+        const d = r * (narrow ? 3.4 : 2.5);
+        camera.position.set(cx - d * 0.62, cy - d * 0.7, cz + d * 0.48);
+        c.target.set(cx, cy, cz);
+      }
     } else if (preset === "top") {
       camera.position.set(0, -0.5, narrow ? 140 : 105);
       c.target.set(0, 0, 0);
@@ -81,11 +98,11 @@ function World({ run }: { run: Run }) {
   const models = useModels();
   return (
     <>
-      <color attach="background" args={["#0a111f"]} />
-      <fog attach="fog" args={["#0a111f", 160, 420]} />
-      <hemisphereLight args={["#bcd3f5", "#0b1220", 1.0]} position={[0, 0, 1]} />
-      <directionalLight position={[-30, -40, 60]} intensity={1.6} />
-      <directionalLight position={[40, 30, 25]} intensity={0.5} color="#9ec5ff" />
+      <fog attach="fog" args={["#0f1d23", 140, 330]} />
+      <hemisphereLight args={["#d6eef0", "#0b141a", 0.95]} position={[0, 0, 1]} />
+      <ambientLight intensity={0.18} color="#bfe9e2" />
+      <directionalLight position={[-30, -40, 60]} intensity={1.5} color="#f4fbff" />
+      <directionalLight position={[40, 30, 25]} intensity={0.45} color="#9ff3d8" />
       <Floor />
       <Suspense fallback={null}>
         <Hangar />
@@ -111,7 +128,7 @@ export default function Scene({ run }: { run: Run }) {
     <Canvas
       camera={{ position: [-52, -66, 44], fov: 45, near: 0.1, far: 700, up: [0, 0, 1] }}
       dpr={[1, 2]}
-      gl={{ antialias: true, powerPreference: "high-performance", preserveDrawingBuffer: true }}
+      gl={{ antialias: true, alpha: true, powerPreference: "high-performance", preserveDrawingBuffer: true }}
       onCreated={({ gl }) => {
         gl.localClippingEnabled = true;
       }}
