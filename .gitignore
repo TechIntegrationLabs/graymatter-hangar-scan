@@ -14,3 +14,4 @@ inputs/
 .env.*
 .pytest_stop.log
 .import_linter_cache/
+assets/_src/

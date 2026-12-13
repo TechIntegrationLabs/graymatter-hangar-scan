@@ -1,0 +1,48 @@
+{
+ "product": "Leica RTC500 / RTC700 (RTC series)",
+ "fidelity": "datasheet-dimension model: no public vendor CAD; overall 120 x 240 x 230 mm per Leica RTC360/RTC series datasheet",
+ "proxy": true,
+ "optical_centre_above_mount_m": 0.145,
+ "links": [
+  {
+   "name": "rtc_base",
+   "mesh": "rtc_base.glb"
+  },
+  {
+   "name": "rtc_upper",
+   "mesh": "rtc_upper.glb",
+   "joint": {
+    "type": "continuous",
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "origin": [
+     0,
+     0,
+     0
+    ],
+    "note": "azimuth rotation, 360 deg"
+   }
+  },
+  {
+   "name": "rtc_mirror",
+   "mesh": "rtc_mirror.glb",
+   "joint": {
+    "type": "continuous",
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "origin": [
+     0,
+     0,
+     0.145
+    ],
+    "note": "rotating mirror, elevation -60..+90 deg FOV"
+   }
+  }
+ ]
+}

@@ -1,0 +1,222 @@
+{
+ "product": "AgileX Ranger Mini 3.0",
+ "source": "agilexrobotics/ugv_gazebo_sim ranger_mini_v3 (manufacturer-published URDF + meshes; meshes decimated for the browser)",
+ "base_link_height_m": 0.32,
+ "base_mesh": "ranger_base.glb",
+ "base_mesh_origin": [
+  0,
+  0,
+  -0.0875
+ ],
+ "joints": [
+  {
+   "name": "fr_steering_joint",
+   "type": "revolute",
+   "parent": "base_link",
+   "child": "fr_steering_wheel_link",
+   "origin": [
+    0.247,
+    -0.193,
+    -0.1
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "limit": [
+    -2.1,
+    2.1
+   ],
+   "velocity": 6.28,
+   "mesh": "steering_wheel.glb",
+   "mesh_origin": [
+    0,
+    0,
+    0.008
+   ]
+  },
+  {
+   "name": "fr_wheel",
+   "type": "continuous",
+   "parent": "fr_steering_wheel_link",
+   "child": "fr_wheel_link",
+   "origin": [
+    0,
+    0,
+    -0.12
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "velocity": 10,
+   "mesh": "wheel_v3.glb",
+   "mesh_rpy": [
+    1.57,
+    0,
+    0
+   ],
+   "wheel_radius": 0.1
+  },
+  {
+   "name": "fl_steering_joint",
+   "type": "revolute",
+   "parent": "base_link",
+   "child": "fl_steering_wheel_link",
+   "origin": [
+    0.247,
+    0.193,
+    -0.1
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "limit": [
+    -2.1,
+    2.1
+   ],
+   "velocity": 6.28,
+   "mesh": "steering_wheel.glb",
+   "mesh_origin": [
+    0,
+    0,
+    0.008
+   ]
+  },
+  {
+   "name": "fl_wheel",
+   "type": "continuous",
+   "parent": "fl_steering_wheel_link",
+   "child": "fl_wheel_link",
+   "origin": [
+    0,
+    0,
+    -0.12
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "velocity": 10,
+   "mesh": "wheel_v3.glb",
+   "mesh_rpy": [
+    1.57,
+    0,
+    0
+   ],
+   "wheel_radius": 0.1
+  },
+  {
+   "name": "rl_steering_joint",
+   "type": "revolute",
+   "parent": "base_link",
+   "child": "rl_steering_wheel_link",
+   "origin": [
+    -0.247,
+    0.193,
+    -0.1
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "limit": [
+    -2.1,
+    2.1
+   ],
+   "velocity": 6.28,
+   "mesh": "steering_wheel.glb",
+   "mesh_origin": [
+    0,
+    0,
+    0.008
+   ]
+  },
+  {
+   "name": "rl_wheel",
+   "type": "continuous",
+   "parent": "rl_steering_wheel_link",
+   "child": "rl_wheel_link",
+   "origin": [
+    0,
+    0,
+    -0.12
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "velocity": 10,
+   "mesh": "wheel_v3.glb",
+   "mesh_rpy": [
+    1.57,
+    0,
+    0
+   ],
+   "wheel_radius": 0.1
+  },
+  {
+   "name": "rr_steering_joint",
+   "type": "revolute",
+   "parent": "base_link",
+   "child": "rr_steering_wheel_link",
+   "origin": [
+    -0.247,
+    -0.193,
+    -0.1
+   ],
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "limit": [
+    -2.1,
+    2.1
+   ],
+   "velocity": 6.28,
+   "mesh": "steering_wheel.glb",
+   "mesh_origin": [
+    0,
+    0,
+    0.008
+   ]
+  },
+  {
+   "name": "rr_wheel",
+   "type": "continuous",
+   "parent": "rr_steering_wheel_link",
+   "child": "rr_wheel_link",
+   "origin": [
+    0,
+    0,
+    -0.12
+   ],
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "velocity": 10,
+   "mesh": "wheel_v3.glb",
+   "mesh_rpy": [
+    1.57,
+    0,
+    0
+   ],
+   "wheel_radius": 0.1
+  }
+ ],
+ "mast": {
+  "top_z_above_floor": 1.42,
+  "radius": 0.03,
+  "note": "[ASM] rigid scanner mast + tribrach adapter"
+ }
+}
