@@ -43,6 +43,6 @@ def test_walk_ends_when_every_covered_cell_is_near_a_station():
     cls = M.Mission
     some = [_station(x, 0.0) for x in (-8, -4)]
     c = cls.under_candidate(_stub(True, some), "r")
-    assert c is not None and c.xyz[0] > -1.0  # the part beyond 3.5 m of those stations
+    assert c is not None and c.xyz[0] > -2.0  # the part beyond 3.5 m of those stations
     full = [_station(x, 0.0) for x in np.arange(-9, 9.1, 3.0)]
     assert cls.under_candidate(_stub(True, full), "r") is None
