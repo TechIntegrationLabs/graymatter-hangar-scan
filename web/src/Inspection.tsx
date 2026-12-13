@@ -1,0 +1,206 @@
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { isNum, unitType, type UnitType } from "./derive";
+import { Icon } from "./Icons";
+import type { Run } from "./model";
+import { useStore } from "./store";
+
+const Studio = lazy(() => import("./Studio"));
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+/** web/public/specs.json, written by tools/hosting/export_specs.py from config/sensors.yaml and platforms.yaml. */
+function useSpecs(): Any | null {
+  const [s, setS] = useState<Any | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("./specs.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => live && setS(j))
+      .catch(() => live && setS(null));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return s;
+}
+
+const TYPES: { k: UnitType; label: string }[] = [
+  { k: "crane", label: "Crane scanner cluster" },
+  { k: "high", label: "High rover" },
+  { k: "low", label: "Low rover" },
+];
+
+const CRITERION_MM = 3;
+const mrad = (rad: number) => `${(rad * 1000).toFixed(2)} mrad`;
+
+function Plan({ run, type }: { run: Run; type: UnitType }) {
+  const cloud = useStore((s) => s.cloud);
+  const ids = new Set(run.units.filter((u) => unitType(u) === type).map((u) => u.id));
+  const mine = run.stations.filter((s) => ids.has(s.unit));
+  const others = run.stations.filter((s) => !ids.has(s.unit));
+  const box = useMemo(() => {
+    if (!cloud || !cloud.n) return null;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const step = Math.max(1, Math.floor(cloud.n / 20000));
+    for (let i = 0; i < cloud.n; i += step) {
+      const x = cloud.pos[i * 3], y = cloud.pos[i * 3 + 1];
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    return { x0, x1, y0, y1 };
+  }, [cloud]);
+  return (
+    <figure className="plan" aria-label="Station plan">
+      <svg viewBox="-41 -37 82 74" role="img" aria-label={`${mine.length} stations of this unit type in this run`}>
+        <g transform="scale(1,-1)">
+          <rect x={-40} y={-36} width={80} height={72} className="pl-hangar" />
+          {Array.from({ length: 9 }, (_, i) => -32 + i * 8).map((x) => <line key={`x${x}`} x1={x} x2={x} y1={-36} y2={36} className="pl-grid" />)}
+          {Array.from({ length: 8 }, (_, i) => -28 + i * 8).map((y) => <line key={`y${y}`} y1={y} y2={y} x1={-40} x2={40} className="pl-grid" />)}
+          {box && <rect x={box.x0} y={box.y0} width={Math.max(box.x1 - box.x0, 0.6)} height={Math.max(box.y1 - box.y0, 0.6)} className="pl-obj" />}
+          {others.map((s, i) => <circle key={`o${i}`} cx={s.pos[0]} cy={s.pos[1]} r={0.55} className="pl-other" />)}
+          {mine.map((s, i) => <circle key={`m${i}`} cx={s.pos[0]} cy={s.pos[1]} r={type === "crane" ? 1.0 : 0.85} className="pl-mine" />)}
+        </g>
+      </svg>
+      <figcaption>
+        <b>{mine.length}</b> {mine.length === 1 ? "station" : "stations"} of this unit type in this run
+        {box && <span>, object outline from the measured cloud</span>}
+      </figcaption>
+    </figure>
+  );
+}
+
+export default function Inspection({ run }: { run: Run }) {
+  const specs = useSpecs();
+  const present = useMemo(() => new Set(run.units.map((u) => unitType(u))), [run]);
+  const [type, setType] = useState<UnitType>(() => (present.has("crane") ? "crane" : present.has("high") ? "high" : "low"));
+  const [range, setRange] = useState(10);
+  const units = run.units.filter((u) => unitType(u) === type);
+  const heads = type === "crane" ? Math.max(units[0]?.sensors.length ?? 3, 1) : 1;
+  const mastZ = type === "crane" ? 0 : units[0]?.mastZ ?? (specs?.rover?.mounts?.find((m: Any) => m.name === type)?.height_m ?? (type === "high" ? 1.6 : 0.65));
+  const scanner = type === "crane" ? specs?.scanners?.RTC700 : specs?.scanners?.RTC500;
+  const rover = specs?.rover;
+  const crane = specs?.crane;
+
+  // angular steps this unit type used in this run (5th value of each capture window in the replay)
+  const steps = useMemo(() => {
+    const ids = new Set(units.map((u) => u.id));
+    const cnt = new Map<number, number>();
+    for (const c of run.captures) if (ids.has(c.unit) && isNum(c.step)) cnt.set(c.step!, (cnt.get(c.step!) ?? 0) + 1);
+    return [...cnt.entries()].sort((a, b) => b[1] - a[1]);
+  }, [run, units]);
+  const fromRun = steps.length > 0;
+  const mainStep: number | null = fromRun ? steps[0][0] : isNum(scanner?.finest_step_rad) ? scanner.finest_step_rad : null;
+  const spacing = mainStep ? range * mainStep * 1000 : null;
+  const ok = spacing !== null && spacing <= CRITERION_MM;
+  const reach = mainStep ? CRITERION_MM / 1000 / mainStep : null;
+
+  const heights = run.stations.filter((s) => units.some((u) => u.id === s.unit)).map((s) => s.height);
+  const hTxt = heights.length ? (type === "crane" ? `${Math.min(...heights).toFixed(1)} to ${Math.max(...heights).toFixed(1)} m` : `${mastZ.toFixed(2)} m`) : type === "crane" ? "n/a" : `${mastZ.toFixed(2)} m`;
+
+  const title = TYPES.find((t) => t.k === type)!.label;
+  const product = type === "crane" ? `${heads} x ${scanner?.product?.split(" (")[0] ?? "Leica RTC700"}` : `${rover?.product?.split(" (")[0] ?? "AgileX Ranger Mini 3.0"} with ${scanner?.product?.replace(" terrestrial laser scanner", "") ?? "Leica RTC500"}`;
+  const rows: [string, string][] = [];
+  if (type === "crane") {
+    rows.push(["Scan height in this run", hTxt]);
+    rows.push(["Scanners on the hook", units[0] ? `${units[0].sensors.length} (${units[0].sensors.join(", ")})` : "n/a"]);
+    rows.push(["Range", scanner ? `${scanner.range_min_m} to ${scanner.range_max_m} m` : "n/a"]);
+    rows.push(["Finest angular step", scanner?.finest_step_rad ? `${mrad(scanner.finest_step_rad)} (${(scanner.finest_step_rad * 1e4).toFixed(1)} mm at 10 m)` : "n/a"]);
+    rows.push(["Angular accuracy", scanner?.angular_accuracy_arcsec ? `${scanner.angular_accuracy_arcsec} arcsec` : "n/a"]);
+    rows.push(["Range noise", scanner?.range_noise ?? "n/a"]);
+    rows.push(["Bridge, trolley, hoist speed", crane ? `${crane.bridge_speed_mps}, ${crane.trolley_speed_mps}, ${crane.hoist_speed_mps} m/s (assumed)` : "n/a"]);
+    rows.push(["Power", scanner?.battery ?? "n/a"]);
+  } else {
+    rows.push(["Scanner optical centre", hTxt]);
+    rows.push(["Range", scanner ? `${scanner.range_min_m} to ${scanner.range_max_m} m` : "n/a"]);
+    rows.push(["Finest angular step", scanner?.finest_step_rad ? `${mrad(scanner.finest_step_rad)} (${(scanner.finest_step_rad * 1e4).toFixed(1)} mm at 10 m)` : "n/a"]);
+    rows.push(["Angular accuracy", scanner?.angular_accuracy_arcsec ? `${scanner.angular_accuracy_arcsec} arcsec` : "n/a"]);
+    rows.push(["Rover top speed, payload", rover ? `${rover.max_speed_mps} m/s, ${rover.payload_kg} kg` : "n/a"]);
+    rows.push(["Rover runtime, charge", rover ? `${rover.runtime_h} h, ${rover.charge_h} h` : "n/a"]);
+    rows.push(["Scanner battery", scanner ? `${scanner.battery}, ${scanner.runtime_h} h` : "n/a"]);
+  }
+
+  // sampling diagram geometry
+  const spread = spacing ? Math.min(46, 6 + spacing * 9) : 20;
+
+  return (
+    <div className="inspection">
+      <section className="studio" aria-label={`${title}, 3D model`}>
+        <Suspense fallback={<div className="empty"><p>Loading model...</p></div>}>
+          <Studio key={type} type={type} heads={heads} mastZ={mastZ} />
+        </Suspense>
+        <div className="intro">
+          <h1>{title}</h1>
+          <p>{product}</p>
+          <div className="unit-tabs seg light" role="tablist" aria-label="Unit type">
+            {TYPES.map((t) => (
+              <button key={t.k} role="tab" aria-selected={type === t.k} className={type === t.k ? "on" : ""} onClick={() => setType(t.k)}>
+                {t.label}
+                {!present.has(t.k) && <small> not in this run</small>}
+              </button>
+            ))}
+          </div>
+          <span className="chip">{type === "crane" ? "Scanner model from datasheet dimensions" : "Rover from the manufacturer URDF, scanner from datasheet dimensions"}</span>
+        </div>
+        <Plan run={run} type={type} />
+      </section>
+
+      <aside className="spec" aria-label="Specifications">
+        <div>
+          <h2>Specifications</h2>
+          <div className="specrows">
+            {rows.map(([k, v]) => (
+              <div className="specrow" key={k}><span>{k}</span><b>{v}</b></div>
+            ))}
+          </div>
+        </div>
+
+        <div className="sample">
+          <h2>Sampling at distance</h2>
+          <svg viewBox="0 0 320 96" aria-hidden="true">
+            <rect x="14" y="30" width="26" height="22" rx="3" className="sd-scan" />
+            <path d="M27 52v8M27 60l-10 26M27 60l10 26M27 60v26" className="sd-leg" />
+            <line x1="6" x2="56" y1="88" y2="88" className="sd-leg" />
+            <path d={`M40 41L296 ${48 - spread / 2}M40 41L296 ${48 + spread / 2}`} className={`sd-beam ${ok ? "" : "warn"}`} />
+            <line x1="40" x2="296" y1="41" y2="48" className="sd-mid" />
+            <circle cx="296" cy={48 - spread / 2} r="4" className={`sd-pt ${ok ? "" : "warn"}`} />
+            <circle cx="296" cy={48 + spread / 2} r="4" className={`sd-pt ${ok ? "" : "warn"}`} />
+            <path d={`M310 ${48 - spread / 2}v${spread}M306 ${48 - spread / 2 + 4}l4-4 4 4M306 ${48 + spread / 2 - 4}l4 4 4-4`} className="sd-dim" />
+          </svg>
+          <div className="pitch">
+            <b>At {range.toFixed(range < 10 ? 1 : 0)} m</b>
+            <div>
+              <strong className={ok ? "ok" : "warn"}>{spacing ? `${spacing.toFixed(2)} mm` : "n/a"}</strong>
+              <small>point spacing</small>
+            </div>
+            <span className={ok ? "ok" : "warn"}>{ok ? "Within the 3 mm criterion" : "Over the 3 mm criterion"}</span>
+          </div>
+          <input type="range" min={1} max={40} step={0.5} value={range} onChange={(e) => setRange(Number(e.target.value))} aria-label="Distance from the scanner in metres" />
+          <p className="formula">
+            Spacing = distance x angular step{mainStep ? ` (${mrad(mainStep)}${fromRun ? ", the step this unit used most in this run" : ", datasheet finest step"})` : ""}.
+            {reach ? ` Stays within 3 mm out to ${reach.toFixed(1)} m.` : ""}
+          </p>
+          {fromRun && steps.length > 1 && (
+            <ul className="steps" aria-label="Angular steps used in this run">
+              {steps.slice(0, 5).map(([st, n]) => (
+                <li key={st}><b>{mrad(st)}</b><span>{n} {n === 1 ? "capture" : "captures"}</span><em>3 mm out to {(CRITERION_MM / 1000 / st).toFixed(1)} m</em></li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="specfoot">
+          {scanner?.datasheet ? (
+            <a href={scanner.datasheet} target="_blank" rel="noreferrer noopener">Scanner datasheet <Icon name="external" size={16} /></a>
+          ) : <span className="na">Datasheet link not available</span>}
+          {type !== "crane" && rover?.datasheet && (
+            <a href={rover.datasheet} target="_blank" rel="noreferrer noopener">Rover datasheet <Icon name="external" size={16} /></a>
+          )}
+          <a href="./specs.json" target="_blank" rel="noreferrer">Sensor config</a>
+        </div>
+      </aside>
+    </div>
+  );
+}

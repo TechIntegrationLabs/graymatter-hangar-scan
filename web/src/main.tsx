@@ -5,7 +5,12 @@ THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import "./styles.css";
+import "./base.css";
+import "./mission.css";
+import "./evidence.css";
+import "./review.css";
+import "./inspection.css";
+import "./rationale.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

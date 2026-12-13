@@ -1,0 +1,105 @@
+{
+ "generated_from": [
+  "config/sensors.yaml",
+  "config/platforms.yaml"
+ ],
+ "scanners": {
+  "RTC500": {
+   "key": "RTC500",
+   "product": "Leica RTC500 terrestrial laser scanner",
+   "datasheet": "https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners",
+   "fov_h_deg": 360,
+   "fov_v_deg": 300,
+   "range_min_m": 0.5,
+   "range_max_m": 85.0,
+   "target_range_max_m": 75.0,
+   "spacing_settings_mm_at_10m": [
+    3,
+    6,
+    12,
+    25
+   ],
+   "finest_step_rad": 0.0003,
+   "area_scan_step_rad": null,
+   "points_per_s": 2000000,
+   "full_dome_s_at_6mm": 100,
+   "range_noise": "0.2 @ 10 m, 0.4 @ 50 m",
+   "range_accuracy": "1.2 mm + 10 ppm",
+   "angular_accuracy_arcsec": 10,
+   "realism_factor": 1.5,
+   "battery": "2x Leica GEB461",
+   "runtime_h": 4.0,
+   "charge_h": 3.0,
+   "mass_kg": 5.5
+  },
+  "RTC700": {
+   "key": "RTC700",
+   "product": "Leica RTC700 terrestrial laser scanner (inverted mount, crane head)",
+   "datasheet": "https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners",
+   "fov_h_deg": 360,
+   "fov_v_deg": 300,
+   "range_min_m": 0.5,
+   "range_max_m": 85.0,
+   "target_range_max_m": 75.0,
+   "spacing_settings_mm_at_10m": [
+    1.6,
+    3,
+    6,
+    12,
+    25
+   ],
+   "finest_step_rad": 0.00016,
+   "area_scan_step_rad": 8e-05,
+   "points_per_s": 2000000,
+   "full_dome_s_at_6mm": 100,
+   "range_noise": "0.2 @ 10 m, 0.4 @ 50 m",
+   "range_accuracy": "1.2 mm + 10 ppm",
+   "angular_accuracy_arcsec": 10,
+   "realism_factor": 1.5,
+   "battery": "external 24 V via crane festoon",
+   "runtime_h": null,
+   "charge_h": null,
+   "mass_kg": 5.5
+  }
+ },
+ "rover": {
+  "product": "AgileX Ranger Mini 3.0 (4-wheel independent steer, omnidirectional)",
+  "datasheet": "https://westonrobot.github.io/docs-legacy/robot_user_guide/agilex/ranger_mini_v3.0.html",
+  "source": "https://www.trossenrobotics.com/ranger-mini-3-0",
+  "price_usd": 13695.95,
+  "footprint_m": [
+   0.72,
+   0.5,
+   0.345
+  ],
+  "ground_clearance_m": 0.105,
+  "payload_kg": 100,
+  "max_speed_mps": 1.5,
+  "max_accel_mps2": 0.5,
+  "runtime_h": 6.0,
+  "charge_h": 2.5,
+  "mounts": [
+   {
+    "name": "high",
+    "height_m": 1.6,
+    "el_floor_deg": -60.0
+   },
+   {
+    "name": "low",
+    "height_m": 0.65,
+    "el_floor_deg": -20.0
+   }
+  ]
+ },
+ "crane": {
+  "product": "Existing hangar overhead crane (double girder) + crane automation retrofit",
+  "note": "Crane is existing infrastructure (GMR sample excluded it from BOM). Automation retrofit priced in BOM.",
+  "bridge_speed_mps": 0.5,
+  "trolley_speed_mps": 0.33,
+  "hoist_speed_mps": 0.08,
+  "accel_mps2": 0.2,
+  "head_min_z": 6.0,
+  "sensor_head_drop_m": 0.9,
+  "sway_amplitude_m": 0.002
+ }
+}

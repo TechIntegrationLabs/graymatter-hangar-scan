@@ -275,17 +275,10 @@ export default function Rationale() {
   const { data, error } = useData();
   return (
     <div className="rat" role="document">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden="true" />
-          <div><h1>Design rationale</h1><p>Ten ways to carry and locate the scanners</p></div>
-        </div>
-        <div className="top-actions">
-          <a className="btn primary link-btn" href="#/">Back to replay</a>
-        </div>
-      </header>
-      <main className="rat-main">
+      <div className="rat-main">
         <section className="rat-intro">
+          <h1 className="rat-title">Design rationale</h1>
+          <span className="eyebrow">Ten ways to carry and locate the scanners</span>
           <p>A ground-truth point counts as covered only if an output point lies within 3 mm of it, so the position error of each individual point decides everything.</p>
           <p>Below are ten sensor and carrier options in rank order, the measured comparison between the variants we simulated, and the reasons the final fleet looks the way it does.</p>
         </section>
@@ -325,7 +318,7 @@ export default function Rationale() {
             <footer className="rat-foot">Data generated {data.generated}.</footer>
           </>
         )}
-      </main>
+      </div>
     </div>
   );
 }

@@ -1,0 +1,77 @@
+/* design rationale page (mobile first: one column, then two and three on wider screens) */
+.rat { height: 100%; overflow-y: auto; overflow-x: hidden; background: var(--bg); }
+.rat-main { max-width: 1280px; margin: 0 auto; padding: 16px 14px 48px; line-height: 1.5; font-size: 15px; }
+.rat-main h2 { font-size: 13px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--cyan); margin: 32px 0 12px; }
+.rat-main h3 { font-size: 17px; margin: 0 0 8px; line-height: 1.3; }
+.rat-main h4 { font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 14px 0 2px; }
+.rat-main p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.rat-intro { max-width: 760px; font-size: 16px; }
+.rat-note { color: var(--muted); font-size: 13.5px; }
+.rat-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.rat-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; min-width: 0; display: flex; flex-direction: column; }
+.rat-diagram { display: block; width: 100%; height: auto; background: var(--bg); }
+.rat-card-b { padding: 14px; }
+.rat-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.rat-rank { font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rat-badge { font-size: 12px; font-weight: 650; padding: 3px 10px; border-radius: 999px; border: 1px solid; }
+.rat-badge.final { color: var(--green); border-color: var(--green); background: rgba(34, 197, 94, 0.1); }
+.rat-badge.measured { color: var(--cyan); border-color: var(--cyan); background: rgba(34, 211, 238, 0.1); }
+.rat-badge.estimate { color: var(--amber); border-color: var(--amber); background: rgba(245, 158, 11, 0.1); }
+.rat-var { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+.rat-idea { color: var(--text); }
+.rat-chips { list-style: none; margin: 10px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.rat-chips li { font-size: 12.5px; padding: 4px 10px; border-radius: 8px; background: var(--bg3); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.rat-chips .rat-chip-n { border-color: var(--blue); color: #93c5fd; }
+.rat-nums { margin: 10px 0 4px; padding: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.rat-nums p { margin: 4px 0 0; font-size: 13.5px; }
+.rat-cost b { color: var(--cyan); }
+.rat-tw { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+.rat-tw:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.rat-mini, .rat-table { border-collapse: collapse; font-size: 13px; width: 100%; font-variant-numeric: tabular-nums; }
+.rat-mini th, .rat-mini td, .rat-table th, .rat-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.rat-table td:first-child { white-space: normal; min-width: 180px; }
+.rat-table th, .rat-mini th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.rat-run { color: var(--muted); font-size: 12px; }
+.rat-sources { list-style: none; margin: 12px 0 0; padding: 0; }
+.rat-sources a, .rat-main a:not(.btn) { color: var(--cyan); display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.rat-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.rat-charts img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.rat-why { list-style: none; margin: 0; padding: 0; counter-reset: why; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.rat-why > li { counter-increment: why; background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 14px 14px 8px 14px; }
+.rat-why > li > h3::before { content: counter(why, lower-alpha) ") "; color: var(--cyan); }
+.rat-fig { margin: 4px 0 8px; padding: 8px 8px 8px 24px; border-left: 3px solid var(--cyan); background: var(--bg); border-radius: 0 8px 8px 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.rat-also { margin: 0; padding-left: 20px; }
+.rat-also li { margin-bottom: 8px; }
+.rat-foot { margin-top: 32px; color: var(--muted); font-size: 12px; }
+@media (min-width: 761px) {
+  .rat-main { padding: 24px 24px 64px; }
+  .rat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rat-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rat-why { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  .rat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rat-charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+a.btn { color: var(--text); text-decoration: none; }
+a.btn.primary { color: #04202a; }
+@media (max-width: 520px) {
+  .topbar { padding: 0 10px; gap: 8px; }
+  .brand { gap: 8px; min-width: 0; flex: 1 1 auto; }
+  .brand h1 { font-size: 13px; white-space: normal; line-height: 1.15; }
+  .top-actions { gap: 6px; }
+  .top-actions .btn { padding: 0 10px; font-size: 14px; }
+}
+
+/* rationale inside the HangarScan shell */
+.rat { height: auto; overflow: visible; background: linear-gradient(180deg, #0d191e, var(--bg) 320px); }
+.rat-main { padding-top: 28px; }
+.rat-title { font-size: clamp(30px, 3.4vw, 56px); font-weight: 700; }
+.rat-intro .eyebrow { margin-bottom: 18px; }
+.rat-main h2 { color: var(--mint); }
+.rat-card, .rat-why > li { background: var(--panel); border-color: var(--line2); border-radius: 8px; }
+.rat-badge.final { color: var(--mint); border-color: var(--mint); background: rgba(126, 245, 201, 0.1); }
+.rat-badge.measured { color: var(--blue); border-color: var(--blue); background: rgba(56, 189, 248, 0.1); }
+.rat-chips .rat-chip-n { border-color: #227968; color: #81edca; }
+.rat-cost b { color: var(--mint); }
+.rat-diagram { background: #0d1a20; }

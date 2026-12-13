@@ -20,9 +20,9 @@ export interface UnitInfo {
   mastZ?: number; // rover: height of the scanner's optical centre above the floor (m)
 }
 
-/** Colour family for units: blue, cyan, green (rovers) and amber (crane). Never purple. */
-export const ROVER_COLORS = ["#22d3ee", "#3b82f6", "#22c55e", "#14b8a6", "#60a5fa", "#84cc16", "#38bdf8", "#4ade80", "#2dd4bf", "#a3e635"];
-export const CRANE_COLORS = ["#f59e0b", "#fb923c", "#fbbf24"];
+/** Colour family for units: sky, cyan, green, teal (rovers) and mint (crane). Never purple; amber is kept for warnings. */
+export const ROVER_COLORS = ["#38bdf8", "#4ade80", "#22d3ee", "#60a5fa", "#2dd4bf", "#a3e635", "#93c5fd", "#86efac", "#67e8f9", "#5eead4"];
+export const CRANE_COLORS = ["#5fd4b4", "#9be8d2", "#5eead4"];
 
 export interface PlannedPath {
   unit: string;
@@ -61,6 +61,8 @@ export interface CaptureEv {
   el1: number;
   n?: number;
   purpose?: string;
+  /** Angular step of the capture in rad (5th value of the replay window), when the replay states it. */
+  step?: number;
   inverted: boolean; // scanner hangs upside down (crane): sensor frame = world rotated by pi about X
 }
 
@@ -372,7 +374,9 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
       planCaps.find((c) => isNum(c.packet_id) && c.packet_id === pid) ?? (e?.window ? e : undefined);
     const wsrc = e?.window ?? match?.window;
     let az0 = -Math.PI, az1 = Math.PI, el0 = (-60 * Math.PI) / 180, el1 = Math.PI / 2;
+    let step: number | undefined;
     if (Array.isArray(wsrc) && wsrc.length >= 4) [az0, az1, el0, el1] = wsrc.map(Number);
+    if (Array.isArray(wsrc) && isNum(wsrc[4]) && wsrc[4] > 0) step = wsrc[4];
     else if (isNum(e?.az_min)) {
       az0 = e.az_min;
       az1 = num(e.az_max, az1);
@@ -420,6 +424,7 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
       el1,
       n: isNum(e?.n_points) ? e.n_points : isNum(e?.n) ? e.n : isNum(match?.n) ? match.n : undefined,
       purpose: match?.purpose ? String(match.purpose) : undefined,
+      step,
     });
   });
   captures.sort((a, b) => a.t0 - b.t0);

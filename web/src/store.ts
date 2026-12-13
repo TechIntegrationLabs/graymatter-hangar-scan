@@ -3,10 +3,31 @@ import { buildRun, type Report, type Run } from "./model";
 import { parsePly, type Cloud } from "./ply";
 
 export type ColorBy = "sensor" | "height";
-export type CamPreset = "overview" | "top" | "follow" | "free";
+export type CamPreset = "overview" | "object" | "top" | "follow" | "free";
 export type RoofMode = "full" | "roof-off" | "cutaway";
 
-export const SPEEDS = [25, 50, 100, 250, 500] as const;
+export const SPEEDS = [10, 25, 50, 100, 250, 500] as const;
+
+/** Where the loaded run came from: a stored run folder, the bundled synthetic sample, or dropped files. */
+export type RunMode = "recorded" | "sample" | "local";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+export interface RegionRow {
+  region: string;
+  n: number;
+  cov: number;
+}
+/** Small post-run artifacts next to replay.json. Each is null when the run folder does not serve it. */
+export interface Extras {
+  metrics: Any | null; // eval/metrics.json
+  curve: Any | null; // eval/coverage_curve.json
+  regions: RegionRow[] | null; // eval/regions.csv
+  audit: Any | null; // audit/audit.json
+  exportStats: Any | null; // controller/export_stats.json
+  loaded: boolean;
+}
+const NO_EXTRAS: Extras = { metrics: null, curve: null, regions: null, audit: null, exportStats: null, loaded: false };
 
 /** Mutable, non reactive playback clock read every frame by the scene. */
 export const clock = { t: 0 };
@@ -31,6 +52,10 @@ interface State {
   /** Why there is no cloud (shown as a visible note in the 3D view), null when a cloud is loaded. */
   cloudNote: string | null;
   source: string;
+  /** Run folder URL (ends with /) when loaded from a URL, null for dropped files. */
+  base: string | null;
+  mode: RunMode;
+  extras: Extras;
   loading: boolean;
   error: string | null;
   warnings: string[];
@@ -66,6 +91,9 @@ export const useStore = create<State>((set, get) => ({
   cloud: null,
   cloudNote: null,
   source: "",
+  base: null,
+  mode: "sample",
+  extras: NO_EXTRAS,
   loading: false,
   error: null,
   warnings: [],
@@ -73,7 +101,7 @@ export const useStore = create<State>((set, get) => ({
   speed: 100,
   uiTime: 0,
   layers: {
-    hangar: true, grid: true, targets: true, cloud: true, planned: true,
+    hangar: true, grid: false, targets: true, cloud: true, planned: true,
     trail: true, stations: true, fov: true, collisions: true, robots: true,
   },
   roofMode: "cutaway",
@@ -120,6 +148,43 @@ async function fetchJson(url: string): Promise<unknown | null> {
   }
 }
 
+async function fetchText(url: string): Promise<string | null> {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const txt = await r.text();
+    if (txt.trim().startsWith("<")) return null;
+    return txt;
+  } catch {
+    return null;
+  }
+}
+
+function parseRegions(csv: string | null): RegionRow[] | null {
+  if (!csv) return null;
+  const lines = csv.trim().split(/\r?\n/);
+  const head = lines.shift()?.split(",") ?? [];
+  const ir = head.indexOf("region"), inn = head.indexOf("n_samples"), ic = head.indexOf("coverage_3mm");
+  if (ir < 0 || ic < 0) return null;
+  const rows = lines
+    .map((l) => l.split(","))
+    .map((c) => ({ region: c[ir], n: inn >= 0 ? Number(c[inn]) : NaN, cov: Number(c[ic]) }))
+    .filter((r) => r.region && Number.isFinite(r.cov));
+  return rows.length ? rows : null;
+}
+
+async function loadExtras(dir: string) {
+  const [metrics, curve, regions, audit, exportStats] = await Promise.all([
+    fetchJson(dir + "eval/metrics.json"),
+    fetchJson(dir + "eval/coverage_curve.json"),
+    fetchText(dir + "eval/regions.csv").then(parseRegions),
+    fetchJson(dir + "audit/audit.json"),
+    fetchJson(dir + "controller/export_stats.json"),
+  ]);
+  if (useStore.getState().base !== dir) return; // another run was loaded meanwhile
+  useStore.setState({ extras: { metrics, curve, regions, audit, exportStats, loaded: true } });
+}
+
 async function fetchBuf(url: string): Promise<ArrayBuffer | null> {
   try {
     const r = await fetch(url);
@@ -158,7 +223,10 @@ export async function loadFromUrl(base: string, label?: string) {
       cloudNote = `preview cloud not available (${cp || "controller/object_preview.ply"} was not served)`;
     }
     const run = buildRun(replay, report, label ?? dir);
+    const sample = (report as { synthetic?: boolean } | null)?.synthetic === true || /(^|\/)sample\/$/.test(dir);
+    useStore.setState({ base: dir, mode: sample ? "sample" : "recorded", extras: NO_EXTRAS });
     useStore.getState().setRun(run, report as Report | null, cloud, label ?? dir, [...warnings, ...run.notes], cloudNote);
+    void loadExtras(dir);
   } catch (e) {
     useStore.getState().setLoading(false, (e as Error).message);
   }
@@ -191,6 +259,7 @@ export async function loadFromFiles(files: File[]) {
     if (!report) warnings.push("report.json not provided: summary values show n/a.");
     if (!cloud) warnings.push("No point cloud provided.");
     const run = buildRun(replay, report, files.map((f) => f.name).join(", "));
+    useStore.setState({ base: null, mode: "local", extras: { ...NO_EXTRAS, loaded: true } });
     useStore.getState().setRun(run, report as Report | null, cloud, "local files", [...warnings, ...run.notes], "preview cloud not available (no PLY provided)");
   } catch (e) {
     useStore.getState().setLoading(false, (e as Error).message);
