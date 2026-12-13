@@ -95,10 +95,14 @@ class Simulator:
         n_sensors = 0
         for i in range(min(int(rovers), len(DOCKS))):
             uid = f"rover_{i}"
-            u = Rover(uid, rcfg, DOCKS[i], seed, self.col)
+            mounts = (rcfg.get("sensor_mast") or {}).get("mounts") or [{"height_m": MAST_HEIGHT_M}]
+            mnt = mounts[i % len(mounts)]
+            u = Rover(uid, rcfg, DOCKS[i], seed, self.col, mast_height=float(mnt["height_m"]))
             u.scanner_runtime_h = float(sens["RTC500"]["power"]["runtime_h"])
-            mount = se3.from_xyz_rpy(0.0, 0.0, MAST_HEIGHT_M, 0, 0, 0)
+            mount = se3.from_xyz_rpy(0.0, 0.0, u.mast_height, 0, 0, 0)
             self._add_unit(u, "RTC500", mount, rcfg["product"], f"tls_{n_sensors}", DOCKS[i])
+            # the part of the dome hidden by the rover's own deck returns nothing
+            self.sensors[f"tls_{n_sensors}"].el_floor = math.radians(float(mnt.get("el_floor_deg", -60.0)))
             n_sensors += 1
         for j in range(int(crane)):
             uid = f"crane_{j}"
@@ -108,7 +112,8 @@ class Simulator:
             self._add_unit(u, "RTC700", mount, hcfg["product"], f"tls_{n_sensors}", start)
             n_sensors += 1
         for uid, u in self.units.items():
-            self.logs.timeline({"ev": "init", "t": 0.0, "unit": uid, "kind": u.kind, "pose": u.pose6()})
+            self.logs.timeline({"ev": "init", "t": 0.0, "unit": uid, "kind": u.kind, "pose": u.pose6(),
+                                "mast_z": float(getattr(u, "mast_height", 0.0))})
 
     def _add_unit(self, unit, sensor_key, mount, carrier_product, sensor_id, start_est):
         scfg = self.cfg["sensors"][sensor_key]

@@ -462,7 +462,7 @@ export function TargetScans({ run }: { run: Run }) {
       const sc = run.targetScans[idx];
       sampleTrack(tr, sc.t0, tmp);
       // sensor height: crane pose is the optical centre, a rover scanner sits 1.6 m above its floor pose
-      const sx = tmp.x, sy = tmp.y, sz = info?.kind === "crane" ? tmp.z : tmp.z + 1.6;
+      const sx = tmp.x, sy = tmp.y, sz = info?.kind === "crane" ? tmp.z : tmp.z + (info?.mastZ ?? 1.6);
       if (o.id !== idx) {
         o.id = idx;
         const order = run.targets

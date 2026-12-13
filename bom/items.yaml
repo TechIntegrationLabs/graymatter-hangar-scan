@@ -153,7 +153,7 @@ items:
   - id: rover_mast
     category: structure
     item: Scanner mast (one per rover)
-    make_model: Custom rigid carbon and aluminium mast with levelling plate, optical centre 1.60 m
+    make_model: Custom rigid carbon and aluminium mast with levelling plate, optical centre 1.60 m on every other rover and a 0.65 m short riser on the rest
     qty: rovers
     unit_price: 1500
     low: 900
@@ -163,7 +163,10 @@ items:
     notes: >-
       Fixed mast, 12 kg, bolted to the Ranger Mini deck, with a three screw levelling plate for the scanner. Tentative
       estimate [EST]: a precision survey tripod is listed at USD 2,050 to 3,046 (Hexagon AT28 tripod), and a fixed
-      fabricated mast is priced at roughly half of that for the low and point values.
+      fabricated mast is priced at roughly half of that for the low and point values. Two heights are used on
+      purpose: a scanner at 1.60 m cannot see a downward-facing surface below its own height, so half the rovers
+      carry theirs on a short riser at 0.65 m. Those look up at undersides and can drive under anything higher
+      than about 1.2 m. The short riser costs less than the mast; the line keeps one price for both.
   - id: crane_frame
     category: structure
     item: Scanner frame under the crane hook block

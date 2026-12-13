@@ -245,11 +245,13 @@ def _fleet_defaults(repo_root: Path = REPO_ROOT) -> dict:
 
 def _normalise_timeline(events: list[dict], mast_z: float = 1.60) -> list[dict]:
     """Simulator timeline -> viewer events (type, t, unit, xyz, yaw; captures with duration + window)."""
-    out, last = [], {}
+    out, last, mast = [], {}, {}
     for e in events:
         ev = e.get("ev") or e.get("type") or e.get("kind")
         unit = e.get("unit")
         pose = e.get("pose")
+        if ev == "init" and e.get("mast_z"):
+            mast[unit] = float(e["mast_z"])  # rovers carry the scanner at different heights
         if isinstance(pose, list) and len(pose) >= 6:
             last[unit] = pose
         if ev in ("pose", "init", "move_start", "move_end", "dock") and isinstance(pose, list):
@@ -257,10 +259,13 @@ def _normalise_timeline(events: list[dict], mast_z: float = 1.60) -> list[dict]:
                  "xyz": [pose[0], pose[1], pose[2] if e.get("kind") == "crane" or abs(pose[2]) > 1 else 0.0]}
             out.append(n)
             if ev != "pose":
-                out.append({"type": {"init": "start"}.get(ev, ev), "t": e.get("t", 0.0), "unit": unit})
+                n2 = {"type": {"init": "start"}.get(ev, ev), "t": e.get("t", 0.0), "unit": unit}
+                if ev == "init" and unit in mast:
+                    n2["mast_z"] = mast[unit]
+                out.append(n2)
         elif ev == "capture":
             p = last.get(unit, [0, 0, 0, 0, 0, 0])
-            z = p[2] if abs(p[2]) > 1 else mast_z
+            z = p[2] if abs(p[2]) > 1 else mast.get(unit, mast_z)
             out.append({"type": "capture", "t": e.get("t1"), "t_start": e.get("t0"), "t_end": e.get("t1"),
                         "duration_s": (e.get("t1", 0) - e.get("t0", 0)), "unit": unit, "sensor_id": e.get("sensor"),
                         "packet_id": e.get("packet_id"), "n_points": e.get("n_points"),

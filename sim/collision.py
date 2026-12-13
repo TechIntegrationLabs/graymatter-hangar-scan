@@ -29,11 +29,17 @@ def _off(x=0.0, y=0.0, z=0.0) -> np.ndarray:
     return se3.make(np.eye(3), np.array([x, y, z], float))
 
 
-ROVER_PARTS = (
-    ("base", lambda: fcl.Box(0.72, 0.50, 0.35), _off(0, 0, 0.105 + 0.175)),
-    ("mast", lambda: fcl.Cylinder(0.06, 1.0), _off(0, 0, 0.455 + 0.5)),
-    ("scanner", lambda: fcl.Cylinder(0.12, 0.36), _off(0, 0, 1.60)),
-)
+def rover_parts(mast_height: float = 1.60):
+    """Base box, mast from the deck (z 0.455) to the scanner mount, scanner body around the optical centre."""
+    mast_len = max(mast_height - 0.145 - 0.455, 0.02)
+    return (
+        ("base", lambda: fcl.Box(0.72, 0.50, 0.35), _off(0, 0, 0.105 + 0.175)),
+        ("mast", lambda: fcl.Cylinder(0.06, mast_len), _off(0, 0, 0.455 + mast_len / 2)),
+        ("scanner", lambda: fcl.Cylinder(0.12, 0.36), _off(0, 0, mast_height)),
+    )
+
+
+ROVER_PARTS = rover_parts(1.60)
 # Crane head: rigid frame on the hook block, scanner hanging below the origin.
 CRANE_PARTS = (
     ("scanner", lambda: fcl.Cylinder(0.12, 0.36), _off(0, 0, 0.0)),
@@ -72,8 +78,8 @@ class CollisionWorld:
             self.static["object"] = fcl.CollisionObject(_bvh(object_mesh), fcl.Transform())
         self._req = fcl.CollisionRequest(num_max_contacts=1, enable_contact=True)
 
-    def make_rover_proxy(self, unit_id: str) -> UnitProxy:
-        return UnitProxy(unit_id, ROVER_PARTS)
+    def make_rover_proxy(self, unit_id: str, mast_height: float = 1.60) -> UnitProxy:
+        return UnitProxy(unit_id, rover_parts(mast_height))
 
     def make_crane_proxy(self, unit_id: str) -> UnitProxy:
         # crane runs on its own rails inside the hangar structure: hangar mesh is not checked

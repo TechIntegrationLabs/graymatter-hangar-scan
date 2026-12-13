@@ -58,7 +58,9 @@ export function RoverModel({ unit, run, ranger, leica }: { unit: UnitInfo; run: 
   const steerJ = ranger.joints.filter((j) => j.type === "revolute");
   const wheelJ = ranger.joints.filter((j) => j.type === "continuous");
   const mast = ranger.mast;
-  const mastH = mast.top_z_above_floor - mast.bottom_z_above_floor;
+  // mount plane of the scanner: from this rover's own mast height when the run states it
+  const topZ = unit.mastZ ? Math.max(unit.mastZ - leica.optical_centre_above_mount_m, mast.bottom_z_above_floor + 0.02) : mast.top_z_above_floor;
+  const mastH = topZ - mast.bottom_z_above_floor;
   const mirrorOrigin = leica.links.find((l) => l.name === "rtc_mirror")?.joint?.origin ?? [0, 0, leica.optical_centre_above_mount_m];
 
   useFrame(({ camera }) => {
@@ -133,7 +135,7 @@ export function RoverModel({ unit, run, ranger, leica }: { unit: UnitInfo; run: 
       <mesh position={[0, 0, mast.bottom_z_above_floor + mastH / 2]} rotation={[Math.PI / 2, 0, 0]} material={MAT.mast}>
         <cylinderGeometry args={[mast.radius, mast.radius, mastH, 16]} />
       </mesh>
-      <group position={[0, 0, mast.top_z_above_floor]}>
+      <group position={[0, 0, topZ]}>
         <mesh geometry={lBase} material={MAT.leicaBase} />
         <group ref={(g) => void (refs.current.upper = g)}>
           <mesh geometry={lUpper} material={MAT.leica} />

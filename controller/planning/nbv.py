@@ -59,11 +59,14 @@ class OcclusionScene:
 
 def evaluate_candidate(c: Candidate, centres, normals, need, occ: OcclusionScene, s_target: float,
                        max_inc_deg: float = 70.0, max_range: float = 25.0, min_range: float = 0.8,
-                       voxel: float = 0.15, finest_step: float = FINEST_STEP) -> Candidate:
+                       voxel: float = 0.15, finest_step: float = FINEST_STEP,
+                       el_floor: float | None = None) -> Candidate:
     d = centres - c.xyz[None]
     r = np.linalg.norm(d, axis=1)
     u = d / r[:, None]
     cosi = -np.einsum("ij,ij->i", u, normals)
+    if el_floor is not None:  # upright scanner: nothing below its usable dome can be measured
+        need = need & (u[:, 2] >= np.sin(el_floor))
     max_r_spacing = s_target * np.clip(cosi, 1e-3, 1) / finest_step
     cand = need & (cosi >= np.cos(np.radians(max_inc_deg))) & (r <= np.minimum(max_range, max_r_spacing)) \
         & (r >= min_range)

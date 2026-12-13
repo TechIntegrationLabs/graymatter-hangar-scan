@@ -25,6 +25,14 @@ platforms:
       description: "[ASM] rigid tripod-style mast, scanner optical centre 1.60 m above floor"
       height_m: 1.60
       mast_mass_kg: 12
+      # Two mounting heights, assigned to the rovers in turn (rover_0 high, rover_1 low, ...).
+      # A scanner at 1.60 m cannot see a downward-facing surface below its own height, and a rover
+      # that tall cannot drive under a low belly. The low mount is a short riser on the deck: it
+      # looks up at undersides and passes under anything higher than about 1.2 m. Below -20 deg the
+      # low scanner sees its own rover deck, so that part of the dome is masked [ASM].
+      mounts:
+        - {name: high, height_m: 1.60, el_floor_deg: -60.0}
+        - {name: low, height_m: 0.65, el_floor_deg: -20.0}
     collision_proxy: "rover box 0.72 x 0.50 x 0.35 + mast cylinder r=0.10 + scanner r=0.12, inflated 0.05"
     urdf: assets/ranger_mini (AgileX ugv_gazebo_sim, Apache-2.0)
     dock: "[ASM] floor charging dock, one per rover"

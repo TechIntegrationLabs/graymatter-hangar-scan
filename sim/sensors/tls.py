@@ -146,6 +146,7 @@ class TLS:
         self.world = world
         self.mount = np.asarray(mount, float)
         self.seed = seed
+        self.el_floor = EL_MIN  # lowest usable elevation for this mounting (self-occlusion by the carrier)
         rng = child_rng(seed, "extrinsic", sensor_id)
         # once per sensor: 0.5 mm / 0.005 deg (1 sigma per axis)
         self.T_err = se3.make(
@@ -197,7 +198,7 @@ class TLS:
         self, az_min: float, az_max: float, el_min: float, el_max: float, step: float
     ) -> CaptureResult:
         p = self.p
-        az, el = grid_axes(az_min, az_max, el_min, el_max, step)
+        az, el = grid_axes(az_min, az_max, max(el_min, self.el_floor), max(el_max, self.el_floor), step)
         n_az, n_el = len(az), len(el)
         n_rays = n_az * n_el
         if n_rays > CAP_RAYS:

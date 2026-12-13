@@ -30,6 +30,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from scipy.ndimage import label
 
 from common import se3
 from common.hangar_map import FLOOR_X, FLOOR_Y, HangarMap
@@ -41,10 +42,11 @@ from controller.fusion.export import best_per_voxel, near_hangar
 from controller.fusion.store import RawPointStore
 from controller.localization.station import StationPose, localize_station
 from controller.planning import nbv
-from controller.planning.path import Grid2D, path_length
+from controller.planning.path import Z_LOW, Grid2D, path_length
 from controller.planning.surfels import SurfelModel, _pack, _vox_keys, grid_for
 
 REPO = Path(__file__).resolve().parents[1]
+EL_FLOOR = float(np.radians(-60.0))  # lowest elevation of the RTC dome when nothing is in the way
 ANGULAR_SIGMA = 4.85e-5 * 1.5  # RTC 10" x realism factor (config/sensors.yaml)
 MAX_RAYS_PER_CAPTURE = 2.0e7  # instrument accepts up to 25 M rays per request
 CRANE_CLEARANCE_M = 1.5  # head above anything we have measured below it
@@ -206,6 +208,18 @@ class Mission:
                 if key in u.product:
                     step = float(sc["resolution"]["finest_step_rad"])
             self.finest[u.unit_id] = step
+        # Rover scanner mountings (config/platforms.yaml): the usable dome of each mounting and
+        # whether the rover is low enough to plan with the low obstacle layer.
+        plat = self.platform_cfg.get("platforms", self.platform_cfg)
+        mounts = ((plat.get("ranger_mini") or {}).get("sensor_mast") or {}).get("mounts") or []
+        self.el_floor, self.low = {}, {}
+        for u in fi.units:
+            if u.kind != "rover" or not u.sensor_ids:
+                continue
+            h = float(self.mount[u.sensor_ids[0]][2, 3])
+            near = min(mounts, key=lambda mm: abs(float(mm["height_m"]) - h), default=None)
+            self.el_floor[u.unit_id] = np.radians(float(near.get("el_floor_deg", -60.0))) if near else EL_FLOOR
+            self.low[u.unit_id] = h + 0.18 + 0.35 < Z_LOW
         self.emit("fleet", units=[{"unit": u.unit_id, "kind": u.kind, "product": u.product,
                                    "sensors": u.sensor_ids} for u in fi.units])
         self.log(f"fleet: {[(u.unit_id, self.finest[u.unit_id]) for u in fi.units]} contract {fi.contract_version}")
@@ -281,7 +295,7 @@ class Mission:
     def capture_all(self, rec: StationRecord, window, purpose: str):
         """Capture a window, split in azimuth so that no request exceeds the instrument's ray cap."""
         az0, az1, el0, el1, step = window
-        el0, el1 = max(el0, np.radians(-60.0)), min(el1, np.radians(90.0))
+        el0, el1 = max(el0, self.el_floor.get(rec.unit, EL_FLOOR)), min(el1, np.radians(90.0))
         if el1 <= el0 or az1 <= az0:
             return
         rows = max((el1 - el0) / step, 1.0)
@@ -376,11 +390,12 @@ class Mission:
     # ------------------------------------------------------------------ motion: rover
     def drive(self, unit: str, goal_xy: np.ndarray, yaw: float | None = None) -> bool:
         inflate = 0.44 + float(self.cfg["sweep"].get("clearance_m", 0.35))
-        free = self.grid.free_mask(inflate) & ~self.other_rovers_mask(unit)
+        low = self.low.get(unit, False)
+        free = self.grid.free_mask(inflate, low=low) & ~self.other_rovers_mask(unit)
         start = self.est[unit][:2]
         k0 = self.grid.ij(np.asarray(start)[None])[0]
         free[max(k0[0] - 2, 0):k0[0] + 3, max(k0[1] - 2, 0):k0[1] + 3] = True  # never trapped at the start cell
-        wp = self.grid.astar(start, goal_xy, free, self.grid.clearance())
+        wp = self.grid.astar(start, goal_xy, free, self.grid.clearance(low))
         if wp is None:
             self.emit("path_failed", unit=unit, goal=list(map(float, goal_xy)))
             return False
@@ -396,7 +411,7 @@ class Mission:
         self.last_path[unit] = (self.clock[unit], np.asarray(world_wp)[:, :2])
         if not ack.ok or any(s.kind in ("bump", "blocked") for s in ack.safety):
             k = self.grid.ij(np.asarray(goal_xy)[None])[0]
-            self.grid.dynamic[max(k[0] - 3, 0):k[0] + 4, max(k[1] - 3, 0):k[1] + 4] = True
+            self.grid.block(max(k[0] - 3, 0), k[0] + 4, max(k[1] - 3, 0), k[1] + 4)
             return False
         if self.soc.get(unit, 1.0) < float(self.cfg.get("battery_dock_soc", 0.15)):
             self.call(m.Dock(unit_id=unit))
@@ -520,7 +535,14 @@ class Mission:
         inside = (seeds[:, 0] > FLOOR_X[0] + 1) & (seeds[:, 0] < FLOOR_X[1] - 1) & \
                  (seeds[:, 1] > FLOOR_Y[0] + 1) & (seeds[:, 1] < FLOOR_Y[1] - 1)
         seeds = seeds[inside]
-        free = self.grid.free_mask(0.44 + float(sw.get("clearance_m", 0.35))) & ~self.other_rovers_mask(unit, 1.6)
+        free = self.grid.free_mask(0.44 + float(sw.get("clearance_m", 0.35)), low=self.low.get(unit, False)) \
+            & ~self.other_rovers_mask(unit, 1.6)
+        # only standing places this rover can actually drive to: the free region it is in now
+        k0 = self.grid.ij(np.asarray(self.est[unit][:2])[None])[0]
+        reach = free.copy()
+        reach[max(k0[0] - 2, 0):k0[0] + 3, max(k0[1] - 2, 0):k0[1] + 3] = True  # as in drive()
+        lab, _ = label(reach)
+        free &= lab == lab[k0[0], k0[1]]
         k = self.grid.ij(seeds)
         seeds = seeds[free[k[:, 0], k[:, 1]]]
         if len(seeds) == 0:
@@ -536,7 +558,8 @@ class Mission:
         for s in seeds:
             cand = nbv.Candidate(xyz=np.array([s[0], s[1], mast]), carrier="rover", base=(s[0], s[1], 0.0))
             nbv.evaluate_candidate(cand, c, nrm, need, occ, self.s_target, voxel=self.surfels.voxel,
-                                   max_inc_deg=float(sw.get("max_incidence_deg", 70)), finest_step=self.finest[unit])
+                                   max_inc_deg=float(sw.get("max_incidence_deg", 70)), finest_step=self.finest[unit],
+                                   el_floor=self.el_floor.get(unit, EL_FLOOR))
             if len(cand.visible):
                 out.append(cand)
         return out
@@ -613,6 +636,8 @@ class Mission:
         cosi = -np.einsum("ij,ij->i", d / np.maximum(r, 1e-9)[:, None], nrm)
         reach = np.minimum(30.0, self.s_target * np.clip(cosi, 1e-3, 1) / finest)
         ok = need & (cosi > np.cos(np.radians(max_inc_deg))) & (r > 0.8) & (r < reach)
+        if rec.unit in self.el_floor:  # upright rover scanner: its usable dome starts at the floor angle
+            ok &= d[:, 2] >= r * np.sin(self.el_floor[rec.unit])
         idx = np.nonzero(ok)[0]
         if len(idx) == 0:
             return []
@@ -734,15 +759,22 @@ class Mission:
                 continue
             self.idle.discard(unit)
             self.emit("nbv_round", unit=unit, round=rnd, batch=[list(map(float, b.xyz)) for b in self.queue[unit]])
+            reached = 0
             while self.queue[unit] and self.clock[unit] < self.budget_s and flat < patience:
                 cand = self.queue[unit].pop(0)
                 est0 = self.surfels.estimated_coverage()["estimated_well_sampled_m2"]
                 t0 = self.clock[unit]
-                self.detail_station(unit, cand)
+                if not self.detail_station(unit, cand) and self.clock[unit] - t0 < 1.0:
+                    continue  # no path or no move: nothing was measured, so it says nothing about gain
+                reached += 1
                 est1 = self.surfels.estimated_coverage()
                 gain_rate = (est1["estimated_well_sampled_m2"] - est0) / max((self.clock[unit] - t0) / 60.0, 1e-6)
                 flat = flat + 1 if gain_rate < self.stop_gain() else 0
                 self.emit("coverage_estimate", unit=unit, round=rnd, gain_m2_per_min=gain_rate, **est1)
+                yield
+            if not reached:  # a whole batch that could not be reached counts once, then plan again
+                flat += 1
+                self.clock[unit] += 5.0
                 yield
             est1 = self.surfels.estimated_coverage()
             self.log(f"[nbv] {unit} round {rnd}: est. well-sampled {est1['estimated_well_sampled_m2']:.1f} m2 "

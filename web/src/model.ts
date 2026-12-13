@@ -17,6 +17,7 @@ export interface UnitInfo {
   product?: string;
   sensors: string[];
   color: string; // blue / cyan / green / amber family, one per unit
+  mastZ?: number; // rover: height of the scanner's optical centre above the floor (m)
 }
 
 /** Colour family for units: blue, cyan, green (rovers) and amber (crane). Never purple. */
@@ -251,6 +252,14 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     }
   }
 
+  for (const e of timeline) {
+    // rovers carry the scanner at different heights; the simulator states each one at start
+    if (isNum(e?.mast_z) && e.mast_z > 0 && typeof e?.unit === "string") {
+      addUnit(e.unit);
+      unitMap.get(e.unit)!.mastZ = e.mast_z;
+    }
+  }
+
   // ---- tracks
   const raw: Record<string, { t: number; x: number; y: number; z: number; yaw: number | null }[]> = {};
   for (const e of timeline) {
@@ -394,7 +403,7 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     }
     if (!pos) {
       const s = trackAt(unit, t);
-      if (s) pos = [s.x, s.y, s.z + 1.6];
+      if (s) pos = [s.x, s.y, s.z + (unitMap.get(unit)?.mastZ ?? 1.6)];
     }
     captures.push({
       inverted: unitMap.get(unit)?.kind === "crane",

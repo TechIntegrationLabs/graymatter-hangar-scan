@@ -27,7 +27,8 @@ def scan_targets(tls, rng: np.random.Generator):
     r = np.linalg.norm(v, axis=1)
     vs = v @ Rm  # R^T v
     el = np.arcsin(np.clip(vs[:, 2] / np.maximum(r, 1e-9), -1, 1))
-    cand = np.flatnonzero((r <= p.tgt_max) & (r >= p.rmin) & (el >= EL_MIN) & (el <= EL_MAX))
+    el_lo = max(EL_MIN, getattr(tls, "el_floor", EL_MIN))  # a low mounting hides part of the dome
+    cand = np.flatnonzero((r <= p.tgt_max) & (r >= p.rmin) & (el >= el_lo) & (el <= EL_MAX))
     if len(cand) == 0:
         return []
     d = v[cand] / r[cand, None]

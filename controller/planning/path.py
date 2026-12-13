@@ -14,6 +14,8 @@ from scipy.ndimage import binary_dilation, distance_transform_edt
 
 from common.hangar_map import FLOOR_X, FLOOR_Y
 
+Z_LOW = 1.25  # m: a rover with the low scanner mount (top at 0.83 m) passes under anything higher
+
 
 class Grid2D:
     def __init__(self, res: float = 0.1):
@@ -23,6 +25,8 @@ class Grid2D:
         self.ny = int(round((FLOOR_Y[1] - FLOOR_Y[0]) / res))
         self.static = np.zeros((self.nx, self.ny), bool)
         self.dynamic = np.zeros((self.nx, self.ny), bool)
+        # obstacles a low rover (scanner top about 0.85 m) has to respect: returns below Z_LOW only
+        self.dynamic_low = np.zeros((self.nx, self.ny), bool)
         self.observed = np.zeros((self.nx, self.ny), bool)
 
     def ij(self, xy: np.ndarray) -> np.ndarray:
@@ -50,6 +54,13 @@ class Grid2D:
         if len(p):
             k = self.ij(p[:, :2])
             self.dynamic[k[:, 0], k[:, 1]] = True
+            k = k[p[:, 2] < Z_LOW]
+            self.dynamic_low[k[:, 0], k[:, 1]] = True
+
+    def block(self, i0: int, i1: int, j0: int, j1: int) -> None:
+        """Mark a patch impassable for every rover (after a bump or a refused move)."""
+        self.dynamic[i0:i1, j0:j1] = True
+        self.dynamic_low[i0:i1, j0:j1] = True
 
     def mark_observed(self, xy: np.ndarray) -> None:
         k = self.ij(xy)
@@ -78,13 +89,13 @@ class Grid2D:
         xy = np.asarray(origin_xy)[None] + np.stack([rr[ok] * np.cos(aa[ok]), rr[ok] * np.sin(aa[ok])], 1)
         self.mark_observed(xy)
 
-    def clearance(self) -> np.ndarray:
-        """Distance (m) from each cell to the nearest obstacle."""
-        occ = self.static | self.dynamic
+    def clearance(self, low: bool = False) -> np.ndarray:
+        """Distance (m) from each cell to the nearest obstacle (for a tall or a low rover)."""
+        occ = self.static | (self.dynamic_low if low else self.dynamic)
         return distance_transform_edt(~occ) * self.res
 
-    def free_mask(self, inflate: float, require_observed: bool = True) -> np.ndarray:
-        free = self.clearance() > inflate
+    def free_mask(self, inflate: float, require_observed: bool = True, low: bool = False) -> np.ndarray:
+        free = self.clearance(low) > inflate
         if require_observed:
             free &= binary_dilation(self.observed, iterations=2)
         return free

@@ -36,8 +36,10 @@ class MoveOutcome:
 class Rover:
     kind = "rover"
 
-    def __init__(self, unit_id: str, cfg: dict, dock_pose, seed: int, col: CollisionWorld):
+    def __init__(self, unit_id: str, cfg: dict, dock_pose, seed: int, col: CollisionWorld,
+                 mast_height: float = MAST_HEIGHT_M):
         self.unit_id = unit_id
+        self.mast_height = float(mast_height)
         self.cfg = cfg
         self.seed = seed
         self.col = col
@@ -59,7 +61,7 @@ class Rover:
         self.sig_z = float(od["sigma_z_m"])
         self.sig_yaw = float(od["sigma_yaw_rad"])
         self.sig_rp = float(od["sigma_roll_pitch_rad"])
-        self.proxy: UnitProxy = col.make_rover_proxy(unit_id)
+        self.proxy: UnitProxy = col.make_rover_proxy(unit_id, self.mast_height)
         self.proxy.set_pose(self.carrier_T())
 
     # ------------------------------------------------------------------ state
