@@ -1,8 +1,29 @@
-# Hosting the simulation link (decision needed from Will)
+# Hosting the simulation link
+
+## Live now (Sun 2026-12-13, approved by Will)
+
+- **Public link:** https://hangar-scan-eight.vercel.app (Vercel project `hangar-scan`, team `til-abs`).
+  It serves the built viewer with the sample replay and, once merged, the design rationale page.
+- **Scan backend:** the FastAPI app on the workstation (port 8011), reached through a Cloudflare
+  quick tunnel. `/upload` and `/api/*` on the Vercel link redirect to it, and `/runs/*` is proxied
+  so replay files load on the Vercel address.
+- **Rebuild and redeploy:**
+  `python -m tools.hosting.build_site --backend <backend URL>` then, in `out/site`,
+  `vercel deploy --prod --yes --scope til-abs`.
+- **Limits to know about:**
+  - A quick tunnel gets a new random address each time it restarts. After a restart, rebuild with
+    the new address and redeploy (one minute). A fixed address needs either Tailscale Funnel
+    (one click by Will: https://login.tailscale.com/f/funnel?node=nYKLTb1d5m11CNTRL) or a small
+    cloud VM (option B below).
+  - The workstation must stay on for the 120 hours of judging.
+  - Multi-GB downloads go over the home uplink.
+- **Code:** https://github.com/TechIntegrationLabs/graymatter-hangar-scan (private; judges need
+  to be invited or the repository made public at submission).
+
+## Background: what the service needs and the options considered
 
 The submission needs a shareable link where judges upload an STL and download the PLY, live for
-120 hours after submission. Nothing below has been deployed. Rule 9 of this repo: no public
-deployment, paid plan or new account without Will's explicit go-ahead.
+120 hours after submission.
 
 ## What the service needs
 
@@ -42,18 +63,10 @@ points. The hosted link therefore offers two quality settings and says so on the
 **Recommendation: B, with A as the standby.** B gives judges a fast, always-on link for about the
 price of a lunch, and A costs nothing to keep ready in case the VM has a problem during judging.
 
-## What I need from Will
-
-1. Yes or no to a public link at all before submission day, and which option.
-2. For B, C or D: the account and payment are Will's to create. I will not enter payment details.
-3. A GitHub repository is also required by the submission form. Creating it and pushing is a
-   public act, so it waits for the same go-ahead. Say whether it should be public or private with
-   the judges invited.
-
-## Ready to go once approved
+## Ready to go for a cloud VM
 
 - `infra/Dockerfile` builds the viewer and the Python runtime in one image.
 - `docker run -p 8000:8000 -v /data/runs:/runs --entrypoint python hangar-scan -m uvicorn api.app:app --host 0.0.0.0 --port 8000`
 - `.dockerignore` keeps `private/`, local runs and the virtual environment out of the image.
 - Not yet tested here: the Docker build itself (Docker Desktop was not running, and C: is nearly
-  full). It will be tested on L: or on the target host before the link is shared.
+  full).
