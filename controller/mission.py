@@ -30,7 +30,8 @@ from pathlib import Path
 
 import numpy as np
 import yaml
-from scipy.ndimage import label
+from scipy.ndimage import binary_dilation, distance_transform_edt, label
+from scipy.spatial import cKDTree
 
 from common import se3
 from common.hangar_map import FLOOR_X, FLOOR_Y, HangarMap
@@ -134,6 +135,7 @@ class Mission:
         cell = float(os.environ.get("HANGAR_COVERAGE_CELL_M") or sw.get("coverage_cell_m", 0.0025))
         self.surfels = SurfelModel(voxel=0.15, s_target=self.s_target, grid=grid_for(0.15, cell))
         self.grid = Grid2D(res=0.1)
+        self.explore_skip: list[np.ndarray] = []  # exploration places that could not be reached
         self.grid.mark_static_from_hangar(self.map)
         self.roi_acc = RoiAccumulator.from_config(self.cfg)
         self.roi_result = None
@@ -357,8 +359,10 @@ class Mission:
             self.grid.mark_observed(world[floor, :2])
 
     # ------------------------------------------------------------------ discovery
-    def discovery_scan(self, rec: StationRecord, step: float):
-        win = (-np.pi, np.pi, np.radians(-60.0), np.radians(90.0), step)
+    def discovery_scan(self, rec: StationRecord, step: float, win: tuple | None = None):
+        """Coarse scan that finds what is not hangar. Whole dome by default; `win` limits it."""
+        look_around = win is not None
+        win = win or (-np.pi, np.pi, np.radians(-60.0), np.radians(90.0), step)
         sid = len(self.stations) - 1
         for pb, world, sigma in self.capture_all(rec, win, "discovery"):
             self.update_maps(rec, world, sigma)
@@ -374,8 +378,89 @@ class Mission:
             if solid.any():
                 self.surfels.add_points(fg.world[solid].astype(np.float64),
                                         sensor_origin=np.asarray(rec.T_world_sensor)[:3, 3], sigma=sigma[solid])
-        self.discovery_stations += 1
+        if not look_around:
+            self.discovery_stations += 1
         self.update_roi()
+
+    # ------------------------------------------------------------------ exploration
+    def _reachable_free(self, unit: str, radius: float = 1.6) -> np.ndarray:
+        """Cells where this rover may stand and that it can drive to from where it is now."""
+        inflate = 0.44 + float(self.cfg["sweep"].get("clearance_m", 0.35))
+        free = self.grid.free_mask(inflate, low=self.low.get(unit, False)) & ~self.other_rovers_mask(unit, radius)
+        k0 = self.grid.ij(np.asarray(self.est[unit][:2])[None])[0]
+        reach = free.copy()
+        reach[max(k0[0] - 2, 0):k0[0] + 3, max(k0[1] - 2, 0):k0[1] + 3] = True  # as in drive()
+        lab, _ = label(reach)
+        return free & (lab == lab[k0[0], k0[1]])
+
+    def explore_candidate(self, unit: str) -> nbv.Candidate | None:
+        """A standing place beside a part of the object no rover has stood next to yet.
+
+        The planning model only holds surface that was measured, so a side nobody has looked at
+        asks for nothing. The ring at a fixed distance around the object's footprint is therefore
+        walked first: every ring point must end up within `rho` of a rover station. `rho` grows
+        with the footprint, so a small part gets four close views and an aircraft a station every
+        few metres of outline at most."""
+        sw = self.cfg["sweep"]
+        occ = self.surfels.occupancy_points()
+        if len(occ) == 0:
+            return None
+        g = self.grid
+        foot = np.zeros((g.nx, g.ny), bool)
+        k = g.ij(occ[:, :2])
+        foot[k[:, 0], k[:, 1]] = True
+        foot = binary_dilation(foot, iterations=max(1, int(round(0.5 * self.surfels.voxel / g.res))))
+        standoff = float(sw.get("explore_standoff_m", 2.5))
+        ring = np.abs(distance_transform_edt(~foot) * g.res - standoff) <= g.res
+        ij = np.argwhere(ring)
+        if len(ij) == 0:
+            return None
+        xy = g.xy(ij)
+        r_eq = float(np.sqrt(foot.sum() * g.res**2 / np.pi))
+        rho = float(np.clip(0.6 * (r_eq + standoff), standoff, float(sw.get("explore_max_gap_m", 9.0))))
+        seen = [np.asarray(r.T_world_sensor)[:2, 3] for r in self.stations if self.kind[r.unit] == "rover"]
+        seen += [np.asarray(c.xyz[:2]) for u, q in self.queue.items() if u != unit for c in q if c.explore]
+        seen += self.explore_skip
+        todo = np.ones(len(xy), bool)
+        if seen:
+            todo = cKDTree(np.array(seen)).query(xy)[0] > rho
+        free = self._reachable_free(unit)
+        ok = todo & free[ij[:, 0], ij[:, 1]]
+        if not ok.any():
+            return None
+        cand_xy = xy[ok]
+        p = cand_xy[int(np.argmin(np.linalg.norm(cand_xy - self.est[unit][:2], axis=1)))]
+        mast = float(self.mount[self.sensor_of[unit]][2, 3])
+        return nbv.Candidate(xyz=np.array([p[0], p[1], mast]), carrier="rover", base=(p[0], p[1], 0.0), explore=True)
+
+    def look_around(self, rec: StationRecord):
+        """Coarse scan of the object's neighbourhood from an exploration station, so that the
+        sides seen from here enter the planning model."""
+        sw = self.cfg["sweep"]
+        T = np.asarray(rec.T_world_sensor)
+        o = T[:3, 3]
+        occ = self.surfels.occupancy_points()
+        if len(occ) == 0:
+            return
+        d = np.linalg.norm(occ - o, axis=1)
+        near = occ[d < max(12.0, float(d.min()) + 3.0)]
+        m = 0.6  # the unseen part is next to the seen part: pad the known shape
+        pts = np.vstack([near + np.array(s) * m for s in
+                         ((0, 0, 0), (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))])
+        ps = se3.apply(se3.inv(T), pts)
+        rs = np.maximum(np.linalg.norm(ps, axis=1), 1e-6)
+        az = np.arctan2(ps[:, 1], ps[:, 0])
+        el = np.arcsin(np.clip(ps[:, 2] / rs, -1, 1))
+        a = np.sort(az)
+        gaps = np.diff(np.concatenate([a, [a[0] + 2 * np.pi]]))
+        j = int(np.argmax(gaps))
+        if gaps[j] < np.radians(20.0):
+            az0, az1 = -np.pi, np.pi
+        else:
+            az0 = a[(j + 1) % len(a)]
+            az1 = az0 + (2 * np.pi - gaps[j])
+        step = float(sw.get("explore_step_rad", 0.002))
+        self.discovery_scan(rec, step, win=(float(az0), float(az1), float(el.min()), float(el.max()), step))
 
     def update_roi(self):
         r = self.roi_acc.compute()
@@ -440,7 +525,6 @@ class Mission:
         mask = np.zeros(g.static.shape, bool)
         if not pts:
             return mask
-        from scipy.ndimage import binary_dilation
 
         k = g.ij(np.vstack(pts))
         mask[k[:, 0], k[:, 1]] = True
@@ -599,6 +683,11 @@ class Mission:
     def plan_batch(self, unit: str) -> list[nbv.Candidate]:
         sw = self.cfg["sweep"]
         kind = self.kind[unit]
+        if kind == "rover" and sw.get("explore", True):
+            ex = self.explore_candidate(unit)
+            if ex is not None:
+                self.emit("plan", unit=unit, explore=[float(ex.xyz[0]), float(ex.xyz[1])])
+                return [ex]
         cands = self.rover_candidates(unit) if kind == "rover" else self.crane_candidates(unit)
         self.emit("plan", unit=unit, need=int(self._need(unit)[5].sum()), candidates=len(cands))
         if not cands:
@@ -674,12 +763,16 @@ class Mission:
         sw = self.cfg["sweep"]
         if self.kind[unit] == "rover":
             if not self.drive(unit, np.asarray(cand.xyz[:2])):
+                if cand.explore:  # do not propose this place again
+                    self.explore_skip.append(np.asarray(cand.xyz[:2], float))
                 return False
         elif not self.crane_go(unit, cand.base):
             return False
         ok, rec = self.localize(unit)
         if not ok:
             return False
+        if cand.explore:
+            self.look_around(rec)
         sig_max = float(self.cfg["export"].get("max_predicted_sigma_m", 0.0025)) * 0.6
         n_pts = 0
         for w in self.station_windows(rec, float(sw.get("max_incidence_deg", 70))):
@@ -767,6 +860,11 @@ class Mission:
                 if not self.detail_station(unit, cand) and self.clock[unit] - t0 < 1.0:
                     continue  # no path or no move: nothing was measured, so it says nothing about gain
                 reached += 1
+                if cand.explore:  # looked at a new side: its worth is the surface it revealed, not finished area
+                    self.emit("coverage_estimate", unit=unit, round=rnd, gain_m2_per_min=0.0, explore=True,
+                              **self.surfels.estimated_coverage())
+                    yield
+                    continue
                 est1 = self.surfels.estimated_coverage()
                 gain_rate = (est1["estimated_well_sampled_m2"] - est0) / max((self.clock[unit] - t0) / 60.0, 1e-6)
                 flat = flat + 1 if gain_rate < self.stop_gain() else 0
@@ -785,7 +883,9 @@ class Mission:
         """Smallest estimated gain (m2 of newly well-sampled surface per mission-minute) worth a station."""
         sw = self.cfg["sweep"]
         total = float(self.surfels.estimated_coverage().get("estimated_area_m2", 0.0))
-        return max(float(sw.get("stop_gain_per_min_m2", 0.02)), float(sw.get("stop_gain_frac_per_min", 0.001)) * total)
+        # the absolute floor must not exceed a few percent of a small object per minute
+        floor = min(float(sw.get("stop_gain_per_min_m2", 0.02)), 0.02 * total)
+        return max(floor, float(sw.get("stop_gain_frac_per_min", 0.001)) * total, 1e-5)
 
     # ------------------------------------------------------------------ run
     def run(self):

@@ -31,6 +31,7 @@ class Candidate:
     weights: np.ndarray = field(default_factory=lambda: np.zeros(0))  # quality weight per visible surfel
     window: tuple | None = None  # (az_min, az_max, el_min, el_max, step) in a levelled frame
     capture_s: float = 0.0
+    explore: bool = False  # a place to look at a side of the object nobody has stood next to yet
 
 
 class OcclusionScene:
