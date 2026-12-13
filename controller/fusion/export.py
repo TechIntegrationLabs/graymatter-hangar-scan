@@ -35,6 +35,9 @@ DEFAULTS = {
     "hangar_margin_m": 0.004,
     "floor_zone_m": 0.25,
     "floor_exception_min_z_m": 0.0025,
+    "floor_exception_sigmas": 4.0,
+    "hangar_margin_sigmas": 4.0,
+    "roi_margin_m": 0.05,
     "shard_voxels": 2048,
     "incidence_tile_points": 20_000_000,
     "dist_chunk_points": 2_000_000,
@@ -218,7 +221,7 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
     bounds = _roi_bounds(roi)
     vox, sv = float(c["voxel_m"]), int(c["shard_voxels"])
     shards = _ShardBuffer(out / "_shards", sv, vox, int(c["flush_rows"]))
-    stats = {"input": 0, "after_mixed_sigma": 0, "after_incidence": 0, "after_hangar": 0,
+    stats = {"input": 0, "after_mixed_sigma": 0, "after_roi": 0, "after_hangar": 0, "after_incidence": 0,
              "after_keep_best": 0, "output": 0}
 
     # ---------------------------------------------------------------- pass 1: per packet filters
@@ -232,28 +235,38 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
             continue
         world = pkt.world(idx)
         origin = pkt.T[:3, 3]
-        inc = incidence_deg(world, origin, c["normal_voxel_m"], int(c["normal_knn"]),
-                            int(c["incidence_tile_points"]))
-        good = inc <= c["max_incidence_deg"]
-        idx, world = idx[good], world[good]
-        stats["after_incidence"] += len(idx)
+        # region of interest first (cheap): the object lives inside the discovered box
+        if bounds is not None:
+            inb = np.all((world >= bounds[0] - c["roi_margin_m"]) & (world <= bounds[1] + c["roi_margin_m"]), axis=1)
+            idx, world = idx[inb], world[inb]
+        stats["after_roi"] += len(idx)
         if len(idx) == 0:
             continue
         # hangar-surface proximity
         keep = np.ones(len(idx), bool)
         step = int(c["dist_chunk_points"])
+        sig = pkt.sigma[idx]
         for s in range(0, len(idx), step):
             w = world[s:s + step]
-            near = hangar.distance(w) < c["hangar_margin_m"]
+            near = hangar.distance(w) < np.maximum(c["hangar_margin_m"], c["hangar_margin_sigmas"] * sig[s:s + step])
             if bounds is not None and near.any():
                 z = w[:, 2]
+                # floor exception: something resting on the floor, clearly above the floor's own noise
+                zmin = np.maximum(c["floor_exception_min_z_m"], c["floor_exception_sigmas"] * sig[s:s + step])
                 inroi = ((w[:, 0] >= bounds[0][0]) & (w[:, 0] <= bounds[1][0])
                          & (w[:, 1] >= bounds[0][1]) & (w[:, 1] <= bounds[1][1])
-                         & (z <= c["floor_zone_m"]) & (z >= c["floor_exception_min_z_m"]))
+                         & (z <= c["floor_zone_m"]) & (z >= zmin))
                 near &= ~inroi
             keep[s:s + step] = ~near
         idx, world = idx[keep], world[keep]
         stats["after_hangar"] += len(idx)
+        if len(idx) == 0:
+            continue
+        inc = incidence_deg(world, origin, c["normal_voxel_m"], int(c["normal_knn"]),
+                            int(c["incidence_tile_points"]))
+        good = inc <= c["max_incidence_deg"]
+        idx, world = idx[good], world[good]
+        stats["after_incidence"] += len(idx)
         if len(idx) == 0:
             continue
         rec = np.empty(len(idx), REC)

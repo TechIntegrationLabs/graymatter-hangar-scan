@@ -42,6 +42,7 @@ FILES: dict[str, tuple[str, str]] = {
     "runner.log": ("runner.log", "text/plain; charset=utf-8"),
 }
 BUNDLE = ("report.json", "replay.json", "metrics.json", "audit.json", "preview.ply")
+RUN_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 # read-only paths exposed for the viewer's ?run=/runs/<id> mode
 RUNS_ALLOW = {"replay.json", "report.json", "controller/object_preview.ply"}
 
@@ -332,9 +333,11 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     # ------------------------------------------------------------------ read-only static bits
     @app.get("/runs/{job_id}/{path:path}")
     def run_file(job_id: str, path: str):
-        if not JOB_ID_RE.match(job_id) or path not in RUNS_ALLOW:
+        # job ids, plus plain run names made by the command line runner (allowlisted files only)
+        if not (JOB_ID_RE.match(job_id) or RUN_NAME_RE.match(job_id)) or path not in RUNS_ALLOW:
             raise HTTPException(404, "Not found.")
-        p = _safe_child(store().run_dir(job_id), path)
+        base = store().run_dir(job_id) if JOB_ID_RE.match(job_id) else store().runs_dir / job_id
+        p = _safe_child(base, path)
         if p is None:
             raise HTTPException(404, "Not found.")
         mt = "application/json" if path.endswith(".json") else "application/octet-stream"

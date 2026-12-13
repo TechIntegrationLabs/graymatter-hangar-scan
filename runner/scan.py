@@ -227,8 +227,50 @@ def _decimate(events: list[dict], cap: int) -> list[dict]:
     return merged[:cap]
 
 
+def _normalise_timeline(events: list[dict], mast_z: float = 1.60) -> list[dict]:
+    """Simulator timeline -> viewer events (type, t, unit, xyz, yaw; captures with duration + window)."""
+    out, last = [], {}
+    for e in events:
+        ev = e.get("ev") or e.get("type") or e.get("kind")
+        unit = e.get("unit")
+        pose = e.get("pose")
+        if isinstance(pose, list) and len(pose) >= 6:
+            last[unit] = pose
+        if ev in ("pose", "init", "move_start", "move_end", "dock") and isinstance(pose, list):
+            n = {"type": "pose", "t": e.get("t", 0.0), "unit": unit, "yaw": pose[5],
+                 "xyz": [pose[0], pose[1], pose[2] if e.get("kind") == "crane" or abs(pose[2]) > 1 else 0.0]}
+            out.append(n)
+            if ev != "pose":
+                out.append({"type": {"init": "start"}.get(ev, ev), "t": e.get("t", 0.0), "unit": unit})
+        elif ev == "capture":
+            p = last.get(unit, [0, 0, 0, 0, 0, 0])
+            z = p[2] if abs(p[2]) > 1 else mast_z
+            out.append({"type": "capture", "t": e.get("t1"), "t_start": e.get("t0"), "t_end": e.get("t1"),
+                        "duration_s": (e.get("t1", 0) - e.get("t0", 0)), "unit": unit, "sensor_id": e.get("sensor"),
+                        "packet_id": e.get("packet_id"), "n_points": e.get("n_points"),
+                        "window": [*e.get("az", [0, 0]), *e.get("el", [0, 0]), e.get("step")],
+                        "pose": [p[0], p[1], z, 0.0, 0.0, p[5]]})
+        elif ev == "targets":
+            out.append({"type": "target_scan", "t": e.get("t1"), "t_start": e.get("t0"), "unit": unit,
+                        "sensor_id": e.get("sensor"), "n": e.get("n")})
+        elif ev == "collision":
+            out.append({"type": "collision", "t": e.get("t"), "unit": unit, "a": e.get("part"), "b": e.get("other"),
+                        "xyz": e.get("position"), "message": f"{e.get('part')} touched {e.get('other')}"})
+        else:
+            n = dict(e)
+            n["type"] = ev
+            out.append(n)
+    return out
+
+
+def _normalise_collisions(colls: list[dict]) -> list[dict]:
+    return [{"t": c.get("t"), "unit": c.get("unit"), "a": c.get("part"), "b": c.get("other"),
+             "xyz": c.get("position"), "penetration_m": c.get("penetration"),
+             "message": f"{c.get('part')} touched {c.get('other')}"} for c in colls]
+
+
 def build_replay(run_dir: Path, repo_root: Path = REPO_ROOT) -> dict:
-    timeline = _load_jsonl(run_dir / "sim" / "timeline.jsonl")
+    timeline = _normalise_timeline(_load_jsonl(run_dir / "sim" / "timeline.jsonl"))
     plan = _load_jsonl(run_dir / "controller" / "plan.jsonl")
     colls = _load_jsonl(run_dir / "sim" / "collisions.jsonl")
     targets = None
@@ -249,7 +291,7 @@ def build_replay(run_dir: Path, repo_root: Path = REPO_ROOT) -> dict:
             "timeline_total_events": len(timeline),
             "planned_paths": plan,
             "targets": targets,
-            "collisions": colls,
+            "collisions": _normalise_collisions(colls),
             "captures": captures,
             "cloud_preview": "controller/object_preview.ply" if preview.exists() else None,
         }
