@@ -1,0 +1,404 @@
+{
+  "generated": "2026-12-13T20:41:32Z",
+  "options": [
+    {
+      "id": "crane-cluster-rovers",
+      "rank": 1,
+      "status": "final",
+      "variant": "V1",
+      "title": "Crane scanner cluster plus high and low rovers",
+      "idea": "Three Leica RTC700 scanners hang inverted under the hangar's own crane hook, 0.6 m apart, and split each stop into opposite arcs. Rovers carry one Leica RTC500 each, alternating a 1.6 m mast and a 0.65 m low mount, so half the rovers can drive under the object and look up. Every scan finds its own position from passive survey spheres.",
+      "hardware": [
+        "Hangar overhead crane (existing)",
+        "3 x Leica RTC700",
+        "4 x AgileX Ranger Mini 3.0",
+        "4 x Leica RTC500",
+        "Passive survey spheres"
+      ],
+      "sensors": 7,
+      "why": "Overhead reach costs nothing because the crane is already there. Three scanners on one beam remove the crane as the time bottleneck. No point depends on wheel odometry or crane encoders, so point error stays under 1 mm.",
+      "catch": "Crane speed and sway are assumptions until the organizers confirm them. Faces closer than about 0.6 m to the floor are out of reach.",
+      "sources": [],
+      "svg": "rationale/crane-cluster-rovers.svg",
+      "measured": null,
+      "cost_usd": 1060283.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 4
+      },
+      "variant_label": "Final fleet"
+    },
+    {
+      "id": "mirror-carts",
+      "rank": 2,
+      "status": "estimate",
+      "variant": null,
+      "title": "Mirror carts for the lowest undersides",
+      "idea": "A flat first-surface mirror rides on a 10 cm tall cart with four survey spheres at its corners. The cart parks under a low part and a rover scanner beside it scans the underside through the mirror. The scanner measures the spheres in the same scan, so the mirror plane is known and the reflected points are unfolded exactly. It adds no perception sensor.",
+      "hardware": [
+        "Low-profile cart (AgileX LIMO class)",
+        "First-surface mirror, 0.6 x 0.4 m",
+        "4 survey spheres per cart"
+      ],
+      "sensors": 0,
+      "why": "It reaches the one surface class the final fleet cannot: faces under 0.6 m of clearance, such as a vehicle floor pan. Mirror-aided laser scanning is published for hidden surfaces in construction.",
+      "catch": "A 0.3 mm error on the spheres tilts the mirror plane by about 0.6 mrad, which moves a point 0.5 m beyond the mirror by 0.6 mm. Usable only for short paths after the mirror. Not built in the time available.",
+      "sources": [
+        {
+          "label": "Li et al., Remote Sensing 2021, mirror-aided laser scanning",
+          "url": "https://doaj.org/article/1011d4e9099841d0b913b3446f5c639e"
+        }
+      ],
+      "svg": "rationale/mirror-carts.svg",
+      "measured": null,
+      "cost_usd": null,
+      "fleet": null,
+      "variant_label": null
+    },
+    {
+      "id": "crane-gantry-profiler",
+      "rank": 3,
+      "status": "estimate",
+      "variant": null,
+      "title": "The crane as a gantry: a 2D profiler swept by the bridge",
+      "idea": "A Z+F PROFILER 9020 spins a single scan plane at 267 profiles per second under the crane bridge. The bridge travel is the second scan axis, so one pass along the hangar covers everything visible from above. A Leica ATS800 tracker on the wall follows a 6DoF target on the profiler and gives each profile its pose.",
+      "hardware": [
+        "Hangar overhead crane (existing)",
+        "Z+F PROFILER 9020",
+        "Leica Absolute Tracker ATS800",
+        "6DoF tracker target"
+      ],
+      "sensors": 2,
+      "why": "Fastest overhead scan of all: at 0.5 m/s the bridge crosses a 68 m aircraft in under 3 minutes with profiles 1.9 mm apart, and it uses two sensors.",
+      "catch": "Each point depends on the tracked orientation of a swinging load. A 0.01 degree orientation error is 2.6 mm at 15 m range, outside the 1.5 mm budget, so it fails the 3 mm rule from crane height. Tracker line of sight is also lost behind the fin.",
+      "sources": [
+        {
+          "label": "Z+F PROFILER 9020",
+          "url": "https://www.zf-laser.com/en/laser-scanners/2d-laser-scanner/z-f-profiler-9020"
+        },
+        {
+          "label": "Leica Absolute Tracker ATS800",
+          "url": "https://hexagon.com/products/leica-absolute-tracker-ats800"
+        }
+      ],
+      "svg": "rationale/crane-gantry-profiler.svg",
+      "measured": null,
+      "cost_usd": null,
+      "fleet": null,
+      "variant_label": null
+    },
+    {
+      "id": "catwalk-crane",
+      "rank": 4,
+      "status": "measured",
+      "variant": "V3",
+      "title": "Fixed scanners on the catwalks plus the crane cluster",
+      "idea": "Leica RTC500 scanners are bolted to the existing catwalks at 6 m and 12 m and scan the whole floor at once in the first minute. The crane cluster then does the close work from above. Nothing drives on the floor.",
+      "hardware": [
+        "Hangar overhead crane (existing)",
+        "3 x Leica RTC700",
+        "2 x Leica RTC500 on catwalk mounts"
+      ],
+      "sensors": 5,
+      "why": "No floor navigation and no floor collision risk. The fixed scanners find the object in parallel and give a reference cloud of the whole scene.",
+      "catch": "From 20 to 30 m the fixed scanners are too sparse and too oblique for the 3 mm rule, and nothing sees the underside.",
+      "sources": [],
+      "svg": "rationale/catwalk-crane.svg",
+      "measured": null,
+      "cost_usd": 768300.0,
+      "fleet": {
+        "catwalk": 2,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 0
+      },
+      "variant_label": "Crane cluster plus 2 catwalk scanners"
+    },
+    {
+      "id": "fixed-grid",
+      "rank": 5,
+      "status": "measured",
+      "variant": "V7",
+      "title": "Fixed scanner grid, no moving parts",
+      "idea": "Scanners fixed on the catwalks all scan at once. Mission time is one scan long.",
+      "hardware": [
+        "Leica RTC500 on catwalk mounts"
+      ],
+      "sensors": 6,
+      "why": "The shortest mission time possible and nothing can collide.",
+      "catch": "Range and viewing angle cap coverage at 3 mm. An earlier fixed network of eight scanners measured 3.75% of a 787 at 3 mm.",
+      "sources": [],
+      "svg": "rationale/fixed-grid.svg",
+      "measured": null,
+      "cost_usd": 720800.0,
+      "fleet": {
+        "catwalk": 6,
+        "crane": 0,
+        "crane_heads": 0,
+        "rovers": 0
+      },
+      "variant_label": "6 fixed catwalk scanners"
+    },
+    {
+      "id": "rover-swarm",
+      "rank": 6,
+      "status": "measured",
+      "variant": "V4",
+      "title": "Leapfrog rover swarm, no crane",
+      "idea": "Only the rovers with their scanners. They take turns scanning and moving, and each stop finds its position from the survey spheres.",
+      "hardware": [
+        "4 x AgileX Ranger Mini 3.0",
+        "4 x Leica RTC500",
+        "Passive survey spheres"
+      ],
+      "sensors": 4,
+      "why": "Lowest cost. Complete on small parts that sit on the floor.",
+      "catch": "Nothing sees the top of a tall object.",
+      "sources": [],
+      "svg": "rationale/rover-swarm.svg",
+      "measured": null,
+      "cost_usd": 572783.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 0,
+        "crane_heads": 0,
+        "rovers": 4
+      },
+      "variant_label": "Rovers only, no crane"
+    },
+    {
+      "id": "tracker-scanner-arm",
+      "rank": 7,
+      "status": "estimate",
+      "variant": null,
+      "title": "One tracker that also scans, plus a tracked camera on an arm",
+      "idea": "A Leica ATS800 both follows a 6DoF target on a robot arm's close-range 3D camera and scans edges and gaps directly from up to 40 m. One sensor slot does the locating and part of the scanning.",
+      "hardware": [
+        "Leica Absolute Tracker ATS800",
+        "Mobile manipulator (MiR600 + UR20)",
+        "Zivid 2+ structured-light camera"
+      ],
+      "sensors": 2,
+      "why": "Sub-0.1 mm detail on small features, and the tracker is built for automated cells.",
+      "catch": "A 0.5 m camera field of view over 2,100 m2 is thousands of arm poses. Right for small features, far too slow as the main scanner.",
+      "sources": [
+        {
+          "label": "Leica Absolute Tracker ATS800",
+          "url": "https://hexagon.com/products/leica-absolute-tracker-ats800"
+        },
+        {
+          "label": "Hexagon automated tracker inspection",
+          "url": "https://hexagon.com/products/laser-tracker-automation/absolute-tracker-automated-inspection"
+        }
+      ],
+      "svg": "rationale/tracker-scanner-arm.svg",
+      "measured": null,
+      "cost_usd": null,
+      "fleet": null,
+      "variant_label": null
+    },
+    {
+      "id": "laser-radar-anchors",
+      "rank": 8,
+      "status": "estimate",
+      "variant": null,
+      "title": "Laser radar anchor patches",
+      "idea": "A Nikon APDIS laser radar on a catwalk measures small patches with no targets at 20 um + 5 um/m. The patches pin the laser scanner clouds in the hangar frame.",
+      "hardware": [
+        "Nikon APDIS MV4x0 laser radar"
+      ],
+      "sensors": 1,
+      "why": "The most accurate absolute points available at this range.",
+      "catch": "At about 16,000 points per second a whole 787 at 3 mm would take about 4 hours. The survey spheres already pin every scan, so the gain is small.",
+      "sources": [
+        {
+          "label": "Nikon APDIS laser radar",
+          "url": "https://industry.nikon.com/en-us/products/metrology-assisted-production/laser-radar/apdis-laser-radar/"
+        }
+      ],
+      "svg": "rationale/laser-radar-anchors.svg",
+      "measured": null,
+      "cost_usd": null,
+      "fleet": null,
+      "variant_label": null
+    },
+    {
+      "id": "cable-robot",
+      "rank": 9,
+      "status": "estimate",
+      "variant": null,
+      "title": "Cable-suspended scanner platform",
+      "idea": "Four winches near the roof corners fly a scanner anywhere over the floor, like a stadium camera.",
+      "hardware": [
+        "4-winch cable robot",
+        "Leica RTC700"
+      ],
+      "sensors": 1,
+      "why": "Fast moves and free choice of height.",
+      "catch": "Cables can foul a tall fin, and the existing crane gives the same reach for nothing.",
+      "sources": [
+        {
+          "label": "Cable-driven parallel robot for laser scanning (IEEE)",
+          "url": "https://ieeexplore.ieee.org/"
+        }
+      ],
+      "svg": "rationale/cable-robot.svg",
+      "measured": null,
+      "cost_usd": null,
+      "fleet": null,
+      "variant_label": null
+    },
+    {
+      "id": "contact-crawler",
+      "rank": 10,
+      "status": "estimate",
+      "variant": null,
+      "title": "Crawler that drives on the object",
+      "idea": "The rules allow planned contact, so a vacuum crawler drives over the skin with a close-range camera.",
+      "hardware": [
+        "Vacuum crawler",
+        "Close-range 3D camera"
+      ],
+      "sensors": 1,
+      "why": "Close range everywhere on top, whatever the shape.",
+      "catch": "No off-the-shelf product was confirmed for the parts list, it cannot start on an unknown object without help, and any slip is an unplanned collision.",
+      "sources": [],
+      "svg": "rationale/contact-crawler.svg",
+      "measured": null,
+      "cost_usd": null,
+      "fleet": null,
+      "variant_label": null
+    }
+  ],
+  "baseline_comparison": {
+    "variant": "V0",
+    "title": "Same fleet, positions from odometry and crane encoders only",
+    "why_shown": "Shows what the survey spheres buy: with 15 mm of drift per stop the scans do not line up to 3 mm.",
+    "measured": null,
+    "cost_usd": 1060283.8,
+    "fleet": {
+      "catwalk": 0,
+      "crane": 1,
+      "crane_heads": 3,
+      "rovers": 4
+    },
+    "variant_label": "Final fleet, positions from odometry only"
+  },
+  "also_considered": [
+    {
+      "title": "Legged robot with a mobile mapping scanner",
+      "reason": "Mobile mapping accuracy is centimetres, not 3 mm."
+    },
+    {
+      "title": "Drone carrying a tracker reflector",
+      "reason": "Downwash, flight time and lost line of sight."
+    },
+    {
+      "title": "Rover with a 6 to 8 m telescoping mast",
+      "reason": "Mast sway at height, and it still cannot look down on a 17 m fin."
+    }
+  ],
+  "variants": {
+    "V0": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 1060283.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 4
+      },
+      "label": "Final fleet, positions from odometry only",
+      "results": {},
+      "sensors": 7
+    },
+    "V1": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 1060283.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 4
+      },
+      "label": "Final fleet",
+      "results": {},
+      "sensors": 7
+    },
+    "V3": {
+      "cost_note": "A catwalk unit is priced as one Leica RTC500 only. bom/items.yaml has no catwalk mount item, so mount and cabling cost is not included.",
+      "cost_usd": 768300.0,
+      "fleet": {
+        "catwalk": 2,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 0
+      },
+      "label": "Crane cluster plus 2 catwalk scanners",
+      "results": {},
+      "sensors": 5
+    },
+    "V4": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 572783.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 0,
+        "crane_heads": 0,
+        "rovers": 4
+      },
+      "label": "Rovers only, no crane",
+      "results": {},
+      "sensors": 4
+    },
+    "V7": {
+      "cost_note": "A catwalk unit is priced as one Leica RTC500 only. bom/items.yaml has no catwalk mount item, so mount and cabling cost is not included.",
+      "cost_usd": 720800.0,
+      "fleet": {
+        "catwalk": 6,
+        "crane": 0,
+        "crane_heads": 0,
+        "rovers": 0
+      },
+      "label": "6 fixed catwalk scanners",
+      "results": {},
+      "sensors": 6
+    }
+  },
+  "charts": [
+    {
+      "file": "chart-coverage-time.svg",
+      "title": "Coverage against mission time",
+      "src": "rationale/chart-coverage-time.svg"
+    },
+    {
+      "file": "chart-coverage-cost.svg",
+      "title": "Coverage against hardware cost",
+      "src": "rationale/chart-coverage-cost.svg"
+    },
+    {
+      "file": "chart-cost-per-percent.svg",
+      "title": "Cost per covered percent",
+      "src": "rationale/chart-cost-per-percent.svg"
+    }
+  ],
+  "warnings": [
+    "V1/box: run rat_v1_box skipped, no readable report (FileNotFoundError)",
+    "V1/vehicle: run rat_v1_vehicle skipped, no readable report (FileNotFoundError)",
+    "V1/machine: run rat_v1_machine skipped, no readable report (FileNotFoundError)",
+    "V4/box: run rat_v4_box skipped, no readable report (FileNotFoundError)",
+    "V4/vehicle: run rat_v4_vehicle skipped, no readable report (FileNotFoundError)",
+    "V4/machine: run rat_v4_machine skipped, no readable report (FileNotFoundError)",
+    "V3/box: run rat_v3_box skipped, no readable report (FileNotFoundError)",
+    "V3/vehicle: run rat_v3_vehicle skipped, no readable report (FileNotFoundError)",
+    "V3/machine: run rat_v3_machine skipped, no readable report (FileNotFoundError)",
+    "V7/box: run rat_v7_box skipped, no readable report (FileNotFoundError)",
+    "V7/vehicle: run rat_v7_vehicle skipped, no readable report (FileNotFoundError)",
+    "V7/machine: run rat_v7_machine skipped, no readable report (FileNotFoundError)",
+    "V0/box: run rat_v0_box skipped, no readable report (FileNotFoundError)",
+    "V0/vehicle: run rat_v0_vehicle skipped, no readable report (FileNotFoundError)",
+    "V0/machine: run rat_v0_machine skipped, no readable report (FileNotFoundError)"
+  ]
+}

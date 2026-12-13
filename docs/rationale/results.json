@@ -1,0 +1,86 @@
+{
+  "variants": {
+    "V0": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 1060283.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 4
+      },
+      "label": "Final fleet, positions from odometry only",
+      "results": {},
+      "sensors": 7
+    },
+    "V1": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 1060283.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 4
+      },
+      "label": "Final fleet",
+      "results": {},
+      "sensors": 7
+    },
+    "V3": {
+      "cost_note": "A catwalk unit is priced as one Leica RTC500 only. bom/items.yaml has no catwalk mount item, so mount and cabling cost is not included.",
+      "cost_usd": 768300.0,
+      "fleet": {
+        "catwalk": 2,
+        "crane": 1,
+        "crane_heads": 3,
+        "rovers": 0
+      },
+      "label": "Crane cluster plus 2 catwalk scanners",
+      "results": {},
+      "sensors": 5
+    },
+    "V4": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 572783.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 0,
+        "crane_heads": 0,
+        "rovers": 4
+      },
+      "label": "Rovers only, no crane",
+      "results": {},
+      "sensors": 4
+    },
+    "V7": {
+      "cost_note": "A catwalk unit is priced as one Leica RTC500 only. bom/items.yaml has no catwalk mount item, so mount and cabling cost is not included.",
+      "cost_usd": 720800.0,
+      "fleet": {
+        "catwalk": 6,
+        "crane": 0,
+        "crane_heads": 0,
+        "rovers": 0
+      },
+      "label": "6 fixed catwalk scanners",
+      "results": {},
+      "sensors": 6
+    }
+  },
+  "warnings": [
+    "V1/box: run rat_v1_box skipped, no readable report (FileNotFoundError)",
+    "V1/vehicle: run rat_v1_vehicle skipped, no readable report (FileNotFoundError)",
+    "V1/machine: run rat_v1_machine skipped, no readable report (FileNotFoundError)",
+    "V4/box: run rat_v4_box skipped, no readable report (FileNotFoundError)",
+    "V4/vehicle: run rat_v4_vehicle skipped, no readable report (FileNotFoundError)",
+    "V4/machine: run rat_v4_machine skipped, no readable report (FileNotFoundError)",
+    "V3/box: run rat_v3_box skipped, no readable report (FileNotFoundError)",
+    "V3/vehicle: run rat_v3_vehicle skipped, no readable report (FileNotFoundError)",
+    "V3/machine: run rat_v3_machine skipped, no readable report (FileNotFoundError)",
+    "V7/box: run rat_v7_box skipped, no readable report (FileNotFoundError)",
+    "V7/vehicle: run rat_v7_vehicle skipped, no readable report (FileNotFoundError)",
+    "V7/machine: run rat_v7_machine skipped, no readable report (FileNotFoundError)",
+    "V0/box: run rat_v0_box skipped, no readable report (FileNotFoundError)",
+    "V0/vehicle: run rat_v0_vehicle skipped, no readable report (FileNotFoundError)",
+    "V0/machine: run rat_v0_machine skipped, no readable report (FileNotFoundError)"
+  ]
+}

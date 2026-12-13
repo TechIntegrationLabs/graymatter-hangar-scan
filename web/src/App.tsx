@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtClock, type Run } from "./model";
 import Panel from "./Panel";
+import Rationale from "./Rationale";
 import { SPEEDS, loadFromFiles, loadFromUrl, useStore, type CamPreset } from "./store";
 
 const Scene = lazy(() => import("./Scene"));
@@ -119,7 +120,7 @@ function CamButtons() {
   );
 }
 
-export default function App() {
+function Viewer() {
   const run = useStore((s) => s.run);
   const report = useStore((s) => s.report);
   const loading = useStore((s) => s.loading);
@@ -131,6 +132,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (useStore.getState().run) return; // coming back from the rationale page: keep the loaded run
     const q = new URLSearchParams(window.location.search).get("run");
     void loadFromUrl(q || "./sample/", q ? q : "sample run (synthetic)");
   }, []);
@@ -171,7 +173,8 @@ export default function App() {
         </div>
         <div className="top-actions">
           <input ref={fileRef} type="file" multiple accept=".json,.ply" hidden onChange={(e) => e.target.files && void loadFromFiles([...e.target.files])} />
-          <button className="btn" onClick={() => fileRef.current?.click()}>Open run files</button>
+          <a className="btn link-btn rat-link" href="#/rationale"><span className="long">Design rationale</span><span className="short">Rationale</span></a>
+          <button className="btn open-files" onClick={() => fileRef.current?.click()}>Open run files</button>
           <a className="btn primary link-btn" href="/upload">Scan an STL</a>
         </div>
       </header>
@@ -200,4 +203,16 @@ export default function App() {
       {run && <Panel run={run} report={report} />}
     </div>
   );
+}
+
+const isRationale = () => window.location.hash.replace(/\/+$/, "").startsWith("#/rationale");
+
+export default function App() {
+  const [rat, setRat] = useState(isRationale);
+  useEffect(() => {
+    const on = () => setRat(isRationale());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return rat ? <Rationale /> : <Viewer />;
 }
