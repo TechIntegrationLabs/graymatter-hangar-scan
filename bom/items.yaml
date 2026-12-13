@@ -1,9 +1,10 @@
 # Bill of materials line items for the hangar scan system.
-# qty: integer or an expression over `rovers`, `crane` (from config/fleet.yaml) and `spheres`
+# qty: integer or an expression over `rovers`, `crane`, `catwalk` (from config/fleet.yaml) and `spheres`
 #      (number of surveyed targets in config/survey_targets.yaml).
 # unit_price: point estimate in USD. low/high: range per unit (default: the unit price).
 # label: MFR manufacturer, RS reseller, EST estimate (basis stated in notes), ASM assumption.
 # sensors: perception sensors per unit counted against the limit of 20.
+# omit_if_zero: true drops the line when its quantity is 0 (optional equipment).
 # premium: true when the notes must hold a cost versus benefit justification.
 items:
   # ------------------------------------------------------------------ platform
@@ -79,9 +80,9 @@ items:
   # -------------------------------------------------------------------- sensor
   - id: rtc500
     category: sensor
-    item: Terrestrial laser scanner on each rover
+    item: Terrestrial laser scanner on each rover and on each fixed catwalk post
     make_model: Leica RTC500
-    qty: rovers
+    qty: rovers + catwalk
     unit_price: 110000
     low: 100000
     high: 125000
@@ -100,6 +101,22 @@ items:
       follows from the Leica shop price of the RTC360 LT (from USD 82,796.65, Nov 2024) and the RTC360 marketplace
       price of USD 98,000 new. Low end assumes a trade-in or used unit, high end assumes a field package with
       software.
+  - id: catwalk_mount
+    category: platform
+    item: Fixed scanner post on the hangar catwalk (one per fixed unit)
+    make_model: Steel post with levelling base plate, mains power and Ethernet drop (installed mounting point)
+    qty: catwalk
+    omit_if_zero: true
+    unit_price: 2500
+    low: 1500
+    high: 4500
+    label: EST
+    source_url: https://rcdocs.leica-geosystems.com/laser-scanners/2026.09.07/leica-rtc-series-laser-scanners
+    notes: >-
+      A rigid post bolted to an existing catwalk deck at a surveyed point (config/platforms.yaml, installed), carrying
+      one RTC500 about 1.5 m above the deck, with a mains supply and a network drop so the scanner never needs a
+      battery. The scanner counts as one perception sensor on the rtc500 line. Price is an estimate [EST] for
+      fabrication, anchors and cabling; the hangar structure itself is not priced. Zero in the default fleet.
   - id: rtc700
     category: sensor
     item: Terrestrial laser scanner under the crane hook (one per head in the cluster)

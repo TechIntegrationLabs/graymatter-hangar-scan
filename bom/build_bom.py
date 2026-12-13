@@ -108,6 +108,7 @@ class Context:
     rovers: int
     crane: int
     spheres: int
+    catwalk: int = 0
     items: list[Item] = field(default_factory=list)
 
 
@@ -131,11 +132,14 @@ def eval_qty(expr, names: dict) -> int:
 
 def load_items(items_path: Path = ITEMS_PATH, root: Path = ROOT) -> Context:
     fleet = load_fleet(root)
-    ctx = Context(rovers=int(fleet["rovers"]), crane=int(fleet["crane"]), spheres=count_spheres(root))
-    names = {"rovers": ctx.rovers, "crane": ctx.crane, "spheres": ctx.spheres,
+    ctx = Context(rovers=int(fleet["rovers"]), crane=int(fleet["crane"]), spheres=count_spheres(root),
+                  catwalk=int(fleet.get("catwalk", 0) or 0))
+    names = {"rovers": ctx.rovers, "crane": ctx.crane, "spheres": ctx.spheres, "catwalk": ctx.catwalk,
              "crane_heads": ctx.crane * int(fleet.get("crane_heads", 1) or 1)}
     raw = yaml.safe_load(items_path.read_text(encoding="utf-8"))["items"]
     for r in raw:
+        if r.get("omit_if_zero") and eval_qty(r["qty"], names) == 0:
+            continue  # optional lines (catwalk posts) leave the default BOM unchanged
         price = float(r["unit_price"])
         ctx.items.append(
             Item(
@@ -190,11 +194,13 @@ def read_run(runs_dir: Path, run_id: str) -> dict:
     sensors_used = rep.get("sensors_used") or []
     rovers = sum(1 for s in sensors_used if "(rover_" in s)
     crane = sum(1 for s in sensors_used if "(crane_" in s)
+    catwalk = sum(1 for s in sensors_used if "(fixed_" in s)
     return {
         "run_id": rep.get("run_id", run_id),
         "object": rep.get("object", "unknown"),
         "rovers": rovers,
         "crane": crane,
+        "catwalk": catwalk,
         "mission_time_s": rep.get("mission_time_s"),
         "wall_clock_s": rep.get("wall_clock_s"),
         "cov3": cov.get("3mm"),
@@ -235,6 +241,8 @@ def fmt_fleet(r: dict) -> str:
         parts.append(f"{r['rovers']} rover" + ("s" if r["rovers"] != 1 else ""))
     if r["crane"]:
         parts.append("crane")
+    if r.get("catwalk"):
+        parts.append(f"{r['catwalk']} catwalk")
     return " + ".join(parts) or "n/a"
 
 
@@ -353,8 +361,10 @@ class Builder:
             if i.sensors:
                 names[i.make_model] = names.get(i.make_model, 0) + i.qty * i.sensors
         sens = ", ".join(f"{n} x {m}" for m, n in names.items())
+        fixed = (f"{c.catwalk} fixed scanners on posts on the existing catwalks, and " if c.catwalk else "and ")
         return self.P(
-            f"<b>Fleet.</b> {c.rovers} AgileX Ranger Mini 3.0 rovers, each carrying one scanner on a fixed mast, and "
+            f"<b>Fleet.</b> {c.rovers} AgileX Ranger Mini 3.0 rovers, each carrying one scanner on a fixed mast, "
+            f"{fixed}"
             f"{c.crane} scanner hung from the existing hangar crane (the crane is existing infrastructure; only an "
             f"automation and anti-sway retrofit is priced). Perception sensors counted against the limit of "
             f"{SENSOR_LIMIT}: {sensor_count(c.items)} ({xml_escape(sens)}). The {c.spheres} passive survey spheres "

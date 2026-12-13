@@ -4,3 +4,4 @@
 rovers: 6        # AgileX Ranger Mini 3.0, each with one Leica RTC500 on a fixed mast
 crane: 1         # hangar overhead crane carrying inverted Leica RTC700 scanners under the hook
 crane_heads: 1   # scanners on the spreader beam under the hook (each one is a perception sensor)
+catwalk: 0       # fixed Leica RTC500 scanners on posts on the hangar catwalks, mains powered (0 to 6; mounts in config/platforms.yaml, installed)

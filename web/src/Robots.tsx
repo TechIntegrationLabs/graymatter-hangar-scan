@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ASSET_BASE, type LeicaModel, type RangerModel } from "./assets";
-import { CRANE_HEAD_SPACING, sampleTrack, type CaptureEv, type Run, type Sample, type UnitInfo } from "./model";
+import { CRANE_HEAD_SPACING, FIXED_POST_HEIGHT, sampleTrack, type CaptureEv, type Run, type Sample, type UnitInfo } from "./model";
 import { clock, useStore } from "./store";
 
 const wrapPi = (a: number) => {
@@ -136,6 +136,71 @@ export function RoverModel({ unit, run, ranger, leica }: { unit: UnitInfo; run: 
         <cylinderGeometry args={[mast.radius, mast.radius, mastH, 16]} />
       </mesh>
       <group position={[0, 0, topZ]}>
+        <mesh geometry={lBase} material={MAT.leicaBase} />
+        <group ref={(g) => void (refs.current.upper = g)}>
+          <mesh geometry={lUpper} material={MAT.leica} />
+          <group position={mirrorOrigin} ref={(g) => void (refs.current.mirror = g)}>
+            <mesh geometry={lMirror} material={MAT.mirror} position={[0, 0, -mirrorOrigin[2]]} />
+          </group>
+        </group>
+      </group>
+    </group>
+  );
+}
+
+// Fixed scanner on a short steel post on a catwalk deck. The unit pose is the scanner's optical centre, so the
+// mount plane sits optical_centre_above_mount_m below it and the post runs from the deck up to that plane.
+// The scanner never moves: it only spins while one of its captures is running, like the other units.
+export function FixedModel({ unit, run, leica }: { unit: UnitInfo; run: Run; leica: LeicaModel }) {
+  const refs = useRef<{ upper: THREE.Group | null; mirror: THREE.Group | null; root: THREE.Group | null }>({ upper: null, mirror: null, root: null });
+  const spin = useRef(0);
+  const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
+  const track = run.tracks[unit.id];
+  const caps = useMemo(() => run.captures.filter((c) => c.unit === unit.id), [run, unit.id]);
+  const lBase = geom(`${ASSET_BASE}/leica_rtc/rtc_base.glb`);
+  const lUpper = geom(`${ASSET_BASE}/leica_rtc/rtc_upper.glb`);
+  const lMirror = geom(`${ASSET_BASE}/leica_rtc/rtc_mirror.glb`);
+  const mirrorOrigin = leica.links.find((l) => l.name === "rtc_mirror")?.joint?.origin ?? [0, 0, leica.optical_centre_above_mount_m];
+  const post = useMemo(() => new THREE.MeshStandardMaterial({ color: "#64748b", metalness: 0.6, roughness: 0.4 }), []);
+
+  useFrame(() => {
+    const r = refs.current;
+    if (!r.root) return;
+    if (!track) {
+      r.root.visible = false;
+      return;
+    }
+    const t = clock.t;
+    sampleTrack(track, t, tmp);
+    r.root.visible = true;
+    r.root.position.set(tmp.x, tmp.y, tmp.z);
+    r.root.rotation.z = tmp.yaw;
+    let active: CaptureEv | null = null;
+    for (const c of caps) {
+      if (t >= c.t0 && t <= c.t1) {
+        active = c;
+        break;
+      }
+    }
+    if (r.upper) {
+      if (active) spin.current = ((t - active.t0) / 3.0) * Math.PI * 2;
+      r.upper.rotation.z = spin.current;
+    }
+    if (r.mirror) r.mirror.rotation.y = active ? t * 60 : t * 0.5;
+  });
+
+  // local frame: origin at the optical centre
+  const mountZ = -leica.optical_centre_above_mount_m;
+  const postH = Math.max(FIXED_POST_HEIGHT - leica.optical_centre_above_mount_m, 0.05);
+  return (
+    <group ref={(g) => void (refs.current.root = g)}>
+      <mesh position={[0, 0, mountZ - postH / 2]} rotation={[Math.PI / 2, 0, 0]} material={post}>
+        <cylinderGeometry args={[0.05, 0.05, postH, 12]} />
+      </mesh>
+      <mesh position={[0, 0, mountZ - postH + 0.02]} material={post}>
+        <boxGeometry args={[0.4, 0.4, 0.04]} />
+      </mesh>
+      <group position={[0, 0, mountZ]}>
         <mesh geometry={lBase} material={MAT.leicaBase} />
         <group ref={(g) => void (refs.current.upper = g)}>
           <mesh geometry={lUpper} material={MAT.leica} />
@@ -315,6 +380,8 @@ export function Robots({ run, ranger, leica }: { run: Run; ranger: RangerModel |
       {run.units.map((u) =>
         u.kind === "crane" ? (
           leica ? <CraneModel key={u.id} unit={u} run={run} leica={leica} /> : null
+        ) : u.kind === "fixed" ? (
+          leica ? <FixedModel key={u.id} unit={u} run={run} leica={leica} /> : null
         ) : ranger && leica ? (
           <RoverModel key={u.id} unit={u} run={run} ranger={ranger} leica={leica} />
         ) : null,

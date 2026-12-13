@@ -1,7 +1,7 @@
 """Simulator process: ZeroMQ REP loop over the contracts codec.
 
     python -m sim.server --object <stl> --run <sim_dir> --endpoint tcp://127.0.0.1:5555 \
-        --seed 0 [--rovers 1] [--crane 0]
+        --seed 0 [--rovers 1] [--crane 0] [--catwalk 0]
 
 PRIVILEGED. Replies are only the dataclasses in contracts.messages (codec.encode enforces
 the forbidden-field denylist). Truth goes to the private logs in --run and nowhere else.
@@ -46,6 +46,7 @@ from sim.config import load_all
 from sim.logs import SimLogs
 from sim.noise import child_rng
 from sim.platforms.crane import Crane
+from sim.platforms.fixed import Fixed
 from sim.platforms.rover import MAST_HEIGHT_M, Rover
 from sim.sensors.tls import TLS, CaptureTooLarge, TLSParams
 from sim.world import World
@@ -73,6 +74,7 @@ class Simulator:
         world: World | None = None,
         crane_heads: int = 1,
         collision: CollisionWorld | None = None,
+        catwalk: int = 0,
     ):
         self.t_wall0 = time.time()
         self.seed = int(seed)
@@ -84,7 +86,7 @@ class Simulator:
         self.logs = SimLogs(run_dir, self.key)
         self.chain_hash = signing.GENESIS
         self.next_pid = 0
-        self.units: dict[str, Rover | Crane] = {}
+        self.units: dict[str, Rover | Crane | Fixed] = {}
         self.sensors: dict[str, TLS] = {}
         self.stats = {"captures": 0, "target_scans": 0, "rays": 0, "subrays": 0, "points": 0,
                       "collisions": 0, "cast_wall_s": 0.0}  # fmt: skip
@@ -120,6 +122,13 @@ class Simulator:
             start = tuple(float(v) for v in u.est)
             self._add_unit(u, "RTC700", mounts, hcfg["product"], start)
             n_sensors += heads
+        inst = (plat.get("installed") or {}).get("catwalk_scanner") or {}
+        mounts_cfg = inst.get("mounts") or []
+        for k in range(max(0, min(int(catwalk), len(mounts_cfg)))):
+            mc = mounts_cfg[k]
+            u = Fixed(f"fixed_{k}", mc["xyz"], float(mc.get("yaw_rad", 0.0)), inst.get("install_error") or {}, seed)
+            self._add_unit(u, "RTC500", {f"tls_{n_sensors}": np.eye(4)}, "Catwalk post", [float(v) for v in mc["xyz"]])
+            n_sensors += 1
         for uid, u in self.units.items():
             self.logs.timeline({"ev": "init", "t": 0.0, "unit": uid, "kind": u.kind, "pose": u.pose6(),
                                 "mast_z": float(getattr(u, "mast_height", 0.0))})
@@ -164,7 +173,7 @@ class Simulator:
 
     # ------------------------------------------------------------------ helpers
     def _others(self, uid: str):
-        return tuple(u.proxy for k, u in self.units.items() if k != uid)
+        return tuple(u.proxy for k, u in self.units.items() if k != uid and u.proxy is not None)
 
     def _battery(self, uid: str, t: float, charging: bool = False) -> BatteryState:
         return BatteryState(uid, t, float(self.units[uid].battery_soc()), charging)
@@ -413,9 +422,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--rovers", type=int, default=1)
     ap.add_argument("--crane", type=int, default=0)
     ap.add_argument("--crane-heads", type=int, default=1, help="scanners under the crane hook (1 to 4)")
+    ap.add_argument("--catwalk", type=int, default=0, help="fixed scanners on the hangar catwalks (0 to 6)")
     ap.add_argument("--idle-timeout", type=float, default=6 * 3600.0)
     a = ap.parse_args(argv)
-    sim = Simulator(a.run, a.object, a.seed, a.rovers, a.crane, crane_heads=a.crane_heads)
+    sim = Simulator(a.run, a.object, a.seed, a.rovers, a.crane, crane_heads=a.crane_heads, catwalk=a.catwalk)
     serve(sim, a.endpoint, a.idle_timeout)
     return 0
 

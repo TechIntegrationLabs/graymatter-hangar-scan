@@ -55,3 +55,18 @@ platforms:
       sigma_roll_pitch_rad: 0.0034907
       sigma_heading_rad: 0.017453          # 1.0 deg
     sensor_head: "[ASM] rigid frame on hook block, inverted RTC700, damped; 120 kg"
+
+  installed:
+    # Surveyed installation points of the fixed scanners (derived offline by tools/derive_catwalk_mounts.py from
+    # the catwalk decks of public/hangar.stl). Optical centre of the instrument, hangar frame, metres.
+    catwalk_scanner:
+      product: Leica RTC500 on a rigid steel post bolted to the catwalk deck, mains powered
+      post_height_m: 1.50   # [ASM] optical centre above the deck
+      install_error: {sigma_xyz_m: 0.002, sigma_rot_rad: 0.0003}   # [ASM] true mount vs surveyed point, drawn once per unit
+      mounts:
+        - {name: "SW corner, upper deck", xyz: [-38.72, -34.72, 13.5], yaw_rad: 0.731}
+        - {name: "NE corner, lower deck", xyz: [38.72, 34.72, 7.5], yaw_rad: -2.4106}
+        - {name: "NW corner, lower deck", xyz: [-38.72, 34.72, 7.5], yaw_rad: -0.731}
+        - {name: "SE corner, upper deck", xyz: [38.72, -34.72, 13.5], yaw_rad: 2.4106}
+        - {name: "west wall middle, lower deck", xyz: [-38.72, 0.0, 7.5], yaw_rad: 0.0}
+        - {name: "east wall middle, upper deck", xyz: [38.72, 0.0, 13.5], yaw_rad: -3.1416}
