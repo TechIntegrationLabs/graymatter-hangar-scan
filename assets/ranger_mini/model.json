@@ -215,8 +215,9 @@
   }
  ],
  "mast": {
-  "top_z_above_floor": 1.42,
+  "bottom_z_above_floor": 0.25,
+  "top_z_above_floor": 1.455,
   "radius": 0.03,
-  "note": "[ASM] rigid scanner mast + tribrach adapter"
+  "note": "[ASM] rigid mast + tribrach adapter; RTC optical centre at 1.60 m"
  }
 }
