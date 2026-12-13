@@ -14,6 +14,7 @@ sweep:
   standoff_m: [2.0, 7.0]
   clearance_m: 0.35
   target_spacing_m: 0.0025       # aim for <=2.5 mm on-surface spacing
+  coverage_cell_m: 0.0025        # cell of the coverage bitmaps (a patch is done when its cells hold good points)
   max_incidence_deg: 70
   stop_gain_per_min_m2: 0.02     # a station must add at least this much well-sampled area per mission-minute...
   stop_gain_frac_per_min: 0.001  # ...and at least this fraction of the object's estimated area

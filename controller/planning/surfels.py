@@ -5,8 +5,8 @@ toward the sensors that saw it) and a coverage bitmap. It is used for planning (
 look next) and for the controller's *estimated* coverage. It is never exported: output
 points are always raw measurements (fusion/export.py).
 
-Coverage is measured, not counted. Each surfel owns a 2-D bitmap of cells (voxel / 60 =
-2.5 mm at the default size) in the axis plane most parallel to its surface:
+Coverage is measured, not counted. Each surfel owns a 2-D bitmap of cells (2.5 mm by
+default, `sweep.coverage_cell_m`) in the axis plane most parallel to its surface:
   bit 0  "seen"  a measured point fell in the cell (any quality)
   bit 1  "good"  a point within the sigma budget fell in the cell
 How many cells the surface really occupies is decided per 25 mm block of the bitmap:
@@ -27,12 +27,17 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-GRID = 60  # bitmap cells per voxel edge
+GRID = 60  # default bitmap cells per voxel edge
+NB = 6  # blocks per voxel edge (25 mm at the default voxel)
 SEEN, GOOD = 1, 2
 MIN_AXIS_POINTS = 12  # points needed before a surfel's projection axis is fixed
 _CLOSE = np.ones((1, 5, 5), bool)
-BLOCK = 10  # bitmap cells per block edge (25 mm at the default voxel)
-RESOLVED_MIN_SEEN = 10  # seen cells (of BLOCK^2) for a block's extent to be trusted
+RESOLVED_FRACTION = 0.10  # share of a block's cells that must be seen for its extent to be trusted
+
+
+def grid_for(voxel: float, cell: float) -> int:
+    """Bitmap size for a wanted cell size: the nearest multiple of NB cells per voxel edge."""
+    return max(NB, NB * int(round(voxel / cell / NB)))
 
 
 def _vox_keys(pts: np.ndarray, size: float) -> np.ndarray:
@@ -58,6 +63,7 @@ def _grow(a: np.ndarray, n: int) -> np.ndarray:
 class SurfelModel:
     voxel: float = 0.15
     s_target: float = 0.0025
+    grid: int = GRID
 
     def __post_init__(self):
         self.index: dict[int, int] = {}
@@ -68,7 +74,7 @@ class SurfelModel:
         self.view = np.zeros((0, 3))  # sum of unit vectors surfel -> sensor
         self.origin = np.zeros((0, 3))  # voxel min corner
         self.axis = np.zeros(0, np.int8)  # projection axis, -1 = not fixed yet
-        self.bits = np.zeros((0, GRID, GRID), np.uint8)
+        self.bits = np.zeros((0, self.grid, self.grid), np.uint8)
         self.n_good = np.zeros(0, np.int64)
         self.n_patch = np.zeros(0, np.int64)
         self.tries = np.zeros(0, np.int16)  # times a station aimed at this surfel without finishing it
@@ -77,7 +83,7 @@ class SurfelModel:
 
     @property
     def cell(self) -> float:
-        return self.voxel / GRID
+        return self.voxel / self.grid
 
     # ------------------------------------------------------------------ building
     def _ensure(self, packed: np.ndarray, keys: np.ndarray) -> np.ndarray:
@@ -139,7 +145,7 @@ class SurfelModel:
         has = ax >= 0
         if has.any():
             pi, pa = ids[has], ax[has]
-            local = np.clip(((world[has] - self.origin[pi]) / self.cell).astype(np.int64), 0, GRID - 1)
+            local = np.clip(((world[has] - self.origin[pi]) / self.cell).astype(np.int64), 0, self.grid - 1)
             u = np.where(pa == 0, local[:, 1], local[:, 0])
             vv = np.where(pa == 2, local[:, 1], local[:, 2])
             flag = np.full(len(pi), SEEN, np.uint8)
@@ -159,10 +165,11 @@ class SurfelModel:
             b = self.bits[k]
             seen = (b & SEEN) > 0
             patch = ndimage.binary_erosion(ndimage.binary_dilation(seen, _CLOSE), _CLOSE, border_value=1) | seen
-            nb = GRID // BLOCK
-            seen_b = seen.reshape(len(k), nb, BLOCK, nb, BLOCK).sum(axis=(2, 4))
-            patch_b = patch.reshape(len(k), nb, BLOCK, nb, BLOCK).sum(axis=(2, 4))
-            expected = np.where(seen_b >= RESOLVED_MIN_SEEN, patch_b, np.where(seen_b > 0, BLOCK * BLOCK, 0))
+            blk = self.grid // NB
+            seen_b = seen.reshape(len(k), NB, blk, NB, blk).sum(axis=(2, 4))
+            patch_b = patch.reshape(len(k), NB, blk, NB, blk).sum(axis=(2, 4))
+            resolved = seen_b >= RESOLVED_FRACTION * blk * blk
+            expected = np.where(resolved, patch_b, np.where(seen_b > 0, blk * blk, 0))
             self.n_patch[k] = expected.sum(axis=(1, 2))
             self.n_good[k] = ((b & GOOD) > 0).sum(axis=(1, 2))
 

@@ -35,3 +35,17 @@ def test_empty_plan_and_time():
     assert nbv.sweep_plan(np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0), 0.0003) == []
     runs = [(-np.pi, np.pi, 0.0, 1.0, 0.0006)]
     assert abs(nbv.sweep_time(runs) - 100.0) < 0.5  # full turn at 0.6 mrad = 100 s (datasheet)
+
+
+def test_elevation_window_is_local_to_each_direction():
+    """A tall feature in one direction must not widen the elevation window of the whole sweep."""
+    az_deg = np.concatenate([np.linspace(-60, 60, 80), np.full(30, 100.0)])
+    el_deg = np.concatenate([np.zeros(80), np.linspace(-40, 70, 30)])
+    az, el, r, need, pad = _patches(az_deg, el_deg, np.full(110, 8.0))
+    runs = nbv.sweep_plan(az, el, r, need, pad, 0.0003)
+    low = [e1 - e0 for a0, a1, e0, e1, _ in runs if a1 < np.radians(70)]
+    tall = [e1 - e0 for a0, a1, e0, e1, _ in runs if a0 <= np.radians(100) <= a1]
+    assert max(low) < np.radians(15) and max(tall) > np.radians(100)
+    rays = sum((a1 - a0) / s * (e1 - e0) / s for a0, a1, e0, e1, s in runs)
+    union = (np.radians(125 + 62)) / 0.0003 * np.radians(112) / 0.0003
+    assert rays < 0.25 * union

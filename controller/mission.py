@@ -40,7 +40,7 @@ from controller.fusion.store import RawPointStore
 from controller.localization.station import StationPose, localize_station
 from controller.planning import nbv
 from controller.planning.path import Grid2D, path_length
-from controller.planning.surfels import SurfelModel, _pack, _vox_keys
+from controller.planning.surfels import SurfelModel, _pack, _vox_keys, grid_for
 
 REPO = Path(__file__).resolve().parents[1]
 ANGULAR_SIGMA = 4.85e-5 * 1.5  # RTC 10" x realism factor (config/sensors.yaml)
@@ -116,8 +116,9 @@ class Mission:
         self.clock: dict[str, float] = {}
         self.wall0 = time.time()
         sw = self.cfg.get("sweep", {})
-        self.s_target = float(sw.get("target_spacing_m", 0.0025))
-        self.surfels = SurfelModel(voxel=0.15, s_target=self.s_target)
+        self.s_target = float(os.environ.get("HANGAR_TARGET_SPACING_M") or sw.get("target_spacing_m", 0.0025))
+        cell = float(os.environ.get("HANGAR_COVERAGE_CELL_M") or sw.get("coverage_cell_m", 0.0025))
+        self.surfels = SurfelModel(voxel=0.15, s_target=self.s_target, grid=grid_for(0.15, cell))
         self.grid = Grid2D(res=0.1)
         self.grid.mark_static_from_hangar(self.map)
         self.roi_acc = RoiAccumulator.from_config(self.cfg)

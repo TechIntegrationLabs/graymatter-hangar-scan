@@ -176,7 +176,11 @@ EL_LIMITS = (float(np.radians(-60.0)), float(np.radians(90.0)))  # instrument do
 TILE_RAD = float(np.radians(3.0))
 
 
-def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float = TILE_RAD, el_lim=EL_LIMITS):
+EL_SLACK = float(np.radians(6.0))
+
+
+def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float = TILE_RAD, el_lim=EL_LIMITS,
+               el_slack: float = EL_SLACK):
     """One azimuth sweep, split into runs of constant angular step.
 
     A spinning-mirror scanner takes the same time per azimuth column whatever the elevation
@@ -185,7 +189,9 @@ def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float 
     what is needed there. Inputs are per patch, in the sensor frame: direction (az, el),
     range, the angular step that gives the target spacing on it, and its angular half-size.
 
-    Returns [(az0, az1, el0, el1, step), ...] with az in [-pi, pi], non-overlapping.
+    Returns [(az0, az1, el0, el1, step), ...] with az in [-pi, pi], non-overlapping in azimuth.
+    Each run's elevation window hugs what its own tiles need (within el_slack), so a tall
+    feature in one direction does not widen the window everywhere else.
     """
     n_t = int(round(2 * np.pi / tile_rad))
     tile = 2 * np.pi / n_t
@@ -213,6 +219,8 @@ def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float 
             kk = ks[t == ti]
             c = int(kk[min(len(kk) - 1, len(kk) // 10)])
             cls[ti] = c if cls[ti] < 0 else min(cls[ti], c)
+    # merge neighbouring tiles into one run only while that wastes few rays: same step class and
+    # an elevation window that grows by no more than `el_slack` beyond what each tile needs
     runs = []
     i = 0
     while i < n_t:
@@ -220,10 +228,15 @@ def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float 
             i += 1
             continue
         j = i
+        e0, e1 = lo[i], hi[i]
         while j + 1 < n_t and cls[j + 1] == cls[i]:
+            n0, n1 = min(e0, lo[j + 1]), max(e1, hi[j + 1])
+            need = np.maximum(hi[i:j + 2] - lo[i:j + 2], 1e-6)
+            if np.any((n1 - n0) - need > el_slack):
+                break
+            e0, e1 = n0, n1
             j += 1
-        e0 = max(float(lo[i:j + 1].min()), el_lim[0])
-        e1 = min(float(hi[i:j + 1].max()), el_lim[1])
+        e0, e1 = max(float(e0), el_lim[0]), min(float(e1), el_lim[1])
         if e1 > e0:
             runs.append((-np.pi + i * tile, -np.pi + (j + 1) * tile, e0, e1, float(ladder[cls[i]])))
         i = j + 1
