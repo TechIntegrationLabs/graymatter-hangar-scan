@@ -200,14 +200,15 @@ class Mission:
     def localize(self, unit: str) -> tuple[bool, StationRecord | None]:
         sensor = self.sensor_of[unit]
         ids = self.pick_targets(unit)
-        ts = self.call(m.ScanTargets(sensor_id=sensor, target_ids=ids))
-        res = localize_station(ts, self.survey)
         loc = self.cfg.get("localization", {})
+        prior = loc.get("range_offset_prior_m", 0.0012) if bool(loc.get("estimate_range_offset", True)) else None
+        ts = self.call(m.ScanTargets(sensor_id=sensor, target_ids=ids))
+        res = localize_station(ts, self.survey, range_offset_prior_m=prior)
         if ids and (not res.ok or len(res.used) < int(loc.get("aimed_min_used", 12))
                     or res.sigma_pos > float(loc.get("aimed_max_sigma_pos_m", 0.0006))):
             self.emit("resection_retry", unit=unit, aimed=len(ids), seen=len(ts.observations))
             ts = self.call(m.ScanTargets(sensor_id=sensor))  # fall back to the full search
-            res = localize_station(ts, self.survey)
+            res = localize_station(ts, self.survey, range_offset_prior_m=prior)
         if not res.ok:
             n = len(ts.observations)
             self.log(f"[resect] {unit} failed: {res.message} ({n} targets)")
@@ -222,7 +223,8 @@ class Mission:
             T_wc = res.T_world_sensor @ se3.inv(self.mount[sensor])
             self.est[unit] = planar_of(T_wc)
         self.emit("station", unit=unit, sensor=sensor, T=rec.T_world_sensor, sigma_pos_m=rec.sigma_pos_m,
-                  sigma_rot_rad=rec.sigma_rot_rad, targets=rec.targets_used, rms_m=rec.rms_m)
+                  sigma_rot_rad=rec.sigma_rot_rad, targets=rec.targets_used, rms_m=rec.rms_m,
+                  range_offset_m=res.range_offset, sigma_range_offset_m=res.sigma_range_offset)
         return True, rec
 
     def pick_targets(self, unit: str) -> list[str]:
@@ -281,10 +283,11 @@ class Mission:
         if n == 0:
             return pb, np.zeros((0, 3)), np.zeros(0)
         xyz = pb.xyz.astype(np.float64)
-        world = se3.apply(T, xyz)
         rng = np.linalg.norm(xyz, axis=1)
+        b = rec.pose.range_offset  # this setup's range constant, estimated from the spheres
+        world = se3.apply(T, xyz * (1.0 - b / np.maximum(rng, 1e-9))[:, None] if b else xyz)
         sigma = np.sqrt(pb.quality.astype(float) ** 2 + rec.sigma_pos_m**2 + (rec.sigma_rot_rad * rng) ** 2
-                        + (ANGULAR_SIGMA * rng) ** 2)
+                        + (ANGULAR_SIGMA * rng) ** 2 + rec.pose.sigma_range_offset**2)
         sigma[pb.mixed.astype(bool)] = np.inf
         # keep for export only what can ever be exported (the packet itself stays whole in the
         # simulator's signed log; rows keep their original index for provenance)
@@ -597,8 +600,9 @@ class Mission:
         if len(sub) == 0:
             return inb
         w = world[sub]
-        _, first, inv = np.unique(_pack(_vox_keys(w, 0.04)), return_index=True, return_inverse=True)
-        far = (self.map.distance(w[first]) > 0.03)[inv.ravel()]
+        _, first, inv = np.unique(_pack(_vox_keys(w, 0.005)), return_index=True, return_inverse=True)
+        margin = float(self.cfg["sweep"].get("plan_hangar_margin_m", 0.012))
+        far = (self.map.distance(w[first]) > margin)[inv.ravel()]
         inb[sub[~far]] = False
         return inb
 

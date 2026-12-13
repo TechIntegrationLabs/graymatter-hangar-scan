@@ -312,6 +312,9 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
     del pid_arr, idx_arr
     (out / "poses.json").write_text(json.dumps(
         {str(p): store.pose(p).tolist() for p in sorted(contributing)}))
+    ro = getattr(store, "range_offset", None)
+    (out / "packet_calibration.json").write_text(json.dumps(
+        {str(p): {"range_offset_m": float(ro(p)) if ro else 0.0} for p in sorted(contributing)}))
     (out / "poses_meta.json").write_text(json.dumps(
         {str(p): {"sensor_index": store.sensor_index(p),
                   "cov6": None if store.cov6(p) is None else np.asarray(store.cov6(p)).tolist()}

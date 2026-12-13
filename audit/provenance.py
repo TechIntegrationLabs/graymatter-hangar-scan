@@ -143,6 +143,13 @@ def _load_poses(path: Path) -> dict[int, np.ndarray]:
     return out
 
 
+def _load_range_offsets(path: Path) -> dict[int, float]:
+    """Per-packet range constant logged by the controller (absent file = none applied)."""
+    if not path.exists():
+        return {}
+    return {int(k): float(v.get("range_offset_m", 0.0)) for k, v in json.loads(path.read_text()).items()}
+
+
 def audit_run(run_dir, ply_path=None) -> dict:
     run_dir = Path(run_dir)
     res: dict = {"run_dir": str(run_dir), "checks": {}, "failures": []}
@@ -150,6 +157,7 @@ def audit_run(run_dir, ply_path=None) -> dict:
         packets, _ = load_packets(run_dir)
         key = load_key(run_dir / "sim" / "hmac.key")
         poses = _load_poses(run_dir / "controller" / "poses.json")
+        offsets = _load_range_offsets(run_dir / "controller" / "packet_calibration.json")
         prov = np.load(run_dir / "controller" / "provenance.npz")
         pid_rows = np.asarray(prov["packet_id"], dtype=np.int64)
         idx_rows = np.asarray(prov["index"], dtype=np.int64)
@@ -204,7 +212,11 @@ def audit_run(run_dir, ply_path=None) -> dict:
             T = poses[p]
             g = grp[valid]
             ok_prov[g] = True
-            pred = xyz[gi[valid]].astype(np.float64) @ T[:3, :3].T + T[:3, 3]
+            src = xyz[gi[valid]].astype(np.float64)
+            b = offsets.get(p, 0.0)
+            if b:  # the one calibration a row may carry: a logged range constant for its packet
+                src = src * (1.0 - b / np.maximum(np.linalg.norm(src, axis=1, keepdims=True), 1e-9))
+            pred = src @ T[:3, :3].T + T[:3, 3]
             err[g] = np.linalg.norm(pred - world[g], axis=1)
         no_prov += int((~ok_prov).sum())
         bad = ok_prov & (err > TOL_M)

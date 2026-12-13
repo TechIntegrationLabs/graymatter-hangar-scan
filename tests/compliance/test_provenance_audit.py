@@ -128,3 +128,30 @@ def test_missing_inputs_fail_cleanly(tmp_path):
     (tmp_path / "sim").mkdir()
     res = audit_run(tmp_path)
     assert res["passed"] is False and "error" in res
+
+
+def _apply_range_constant(root, world, pid, b):
+    """Rewrite object.ply as a controller would after removing a range constant b from every packet."""
+    raw = json.loads((root / "controller" / "poses.json").read_text())
+    poses = {int(k): np.asarray(v, float) for k, v in raw.items()}
+    out = world.astype(np.float64).copy()
+    for p, T in poses.items():
+        m = pid == p
+        src = (out[m] - T[:3, 3]) @ T[:3, :3]
+        src *= 1.0 - b / np.linalg.norm(src, axis=1, keepdims=True)
+        out[m] = src @ T[:3, :3].T + T[:3, 3]
+    write_ply(root / "controller" / "object.ply", out.astype(np.float32), 1)
+    return sorted(poses)
+
+
+def test_logged_range_constant_is_accepted_and_unlogged_one_is_not(tmp_path):
+    """The only correction a row may carry is the per-packet range constant the controller logged.
+    The same shift without the log entry is a provenance failure."""
+    world, pid, _ = make_run(tmp_path)
+    packets = _apply_range_constant(tmp_path, world, pid, 0.002)
+    res = audit_run(tmp_path)
+    assert not res["passed"] and res["checks"]["rows"]["rows_mismatch_gt_1e-5m"] > 0
+    (tmp_path / "controller" / "packet_calibration.json").write_text(
+        json.dumps({str(p): {"range_offset_m": 0.002} for p in packets}))
+    res = audit_run(tmp_path)
+    assert res["passed"], res

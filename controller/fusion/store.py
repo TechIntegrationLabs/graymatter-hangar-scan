@@ -30,6 +30,7 @@ class Packet:
     rng: np.ndarray  # float32 [N] range
     cov6: np.ndarray | None = None
     index: np.ndarray | None = None  # uint32 [N] row in the original packet (None = all rows kept)
+    range_offset: float = 0.0  # per-setup range constant, removed before the pose is applied
 
     def original_index(self, sel: np.ndarray) -> np.ndarray:
         return sel if self.index is None else self.index[sel]
@@ -37,6 +38,8 @@ class Packet:
     def world(self, sel: slice | np.ndarray | None = None) -> np.ndarray:
         p = self.xyz if sel is None else self.xyz[sel]
         p = p.astype(np.float64)
+        if self.range_offset:
+            p = p * (1.0 - self.range_offset / np.maximum(np.linalg.norm(p, axis=1, keepdims=True), 1e-9))
         return (p @ self.T[:3, :3].T + self.T[:3, 3]).astype(np.float32)
 
 
@@ -48,6 +51,7 @@ class RawPointStore:
         self._mem: dict[int, Packet] = {}
         self._disk: dict[int, Path] = {}
         self._meta: dict[int, tuple[int, np.ndarray, int, np.ndarray | None]] = {}
+        self._range_offset: dict[int, float] = {}
         self._mem_points = 0
         self.total_points = 0
 
@@ -64,10 +68,13 @@ class RawPointStore:
             index = np.flatnonzero(keep).astype(np.uint32)
             xyz, q, mixed = xyz[index], q[index], mixed[index]
         r = np.linalg.norm(xyz.astype(np.float64), axis=1)
+        b = float(getattr(station, "range_offset", 0.0))
+        sb = float(getattr(station, "sigma_range_offset", 0.0))
         sig = np.sqrt(q**2 + station.sigma_pos**2 + (station.sigma_rot * r) ** 2
-                      + (ANGULAR_SIGMA_RAD * r) ** 2).astype(np.float32)
+                      + (ANGULAR_SIGMA_RAD * r) ** 2 + sb**2).astype(np.float32)
         pkt = Packet(int(batch.packet_id), int(sensor_index), np.array(station.T_world_sensor, float),
-                     xyz, sig, mixed, r.astype(np.float32), station.cov6, index)
+                     xyz, sig, mixed, r.astype(np.float32), station.cov6, index, b)
+        self._range_offset[pkt.packet_id] = b
         self._meta[pkt.packet_id] = (len(xyz), pkt.T, pkt.sensor_index, station.cov6)
         self._mem[pkt.packet_id] = pkt
         self._mem_points += len(xyz)
@@ -103,6 +110,9 @@ class RawPointStore:
     def cov6(self, pid: int):
         return self._meta[pid][3]
 
+    def range_offset(self, pid: int) -> float:
+        return self._range_offset.get(pid, 0.0)
+
     def n_points(self, pid: int) -> int:
         return self._meta[pid][0]
 
@@ -112,7 +122,8 @@ class RawPointStore:
         with np.load(self._disk[pid]) as z:
             n, T, si, cov = self._meta[pid]
             index = z["index"] if "index" in z.files else None
-            return Packet(pid, si, T, z["xyz"], z["sigma"], z["mixed"], z["rng"], cov, index)
+            return Packet(pid, si, T, z["xyz"], z["sigma"], z["mixed"], z["rng"], cov, index,
+                          self._range_offset.get(pid, 0.0))
 
     def iter_packets(self) -> Iterator[Packet]:
         for pid in self.packet_ids:

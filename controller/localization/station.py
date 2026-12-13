@@ -26,6 +26,8 @@ class StationPose:
     rms: float = float("nan")
     message: str = ""
     sensor_id: str = ""
+    range_offset: float = 0.0  # per-setup range constant applied to this station's points (m)
+    sigma_range_offset: float = 0.0
 
     @property
     def sigma_rot(self) -> float:
@@ -59,7 +61,10 @@ def localize_station(scan: TargetScan, survey: dict | None = None, **resect_kw) 
     if not res.ok:
         return StationPose(np.eye(4), np.eye(6), False, list(res.used), res.rms_m, res.message,
                            scan.sensor_id)
-    return StationPose(res.T, res.cov, True, list(res.used), res.rms_m, res.message, scan.sensor_id)
+    est = resect_kw.get("range_offset_prior_m") is not None and np.isfinite(res.sigma_range_offset_m)
+    return StationPose(res.T, res.cov, True, list(res.used), res.rms_m, res.message, scan.sensor_id,
+                       range_offset=res.range_offset_m if est else 0.0,
+                       sigma_range_offset=res.sigma_range_offset_m if est else 0.0)
 
 
 def sensor_to_world(T: np.ndarray, xyz: np.ndarray) -> np.ndarray:

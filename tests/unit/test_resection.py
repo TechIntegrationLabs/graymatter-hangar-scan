@@ -73,3 +73,25 @@ def test_covariance_is_consistent():
     res = resect(ids, P, C, survey)
     assert 0 < res.sigma_pos_m < 0.002 and 0 < res.sigma_rot_rad < 1e-4
     assert predicted_point_sigma(res, 7.0) < 0.002
+
+
+def test_range_constant_is_recovered_and_improves_the_pose():
+    """A common range bias on every target is observable when the targets surround the
+    instrument; estimating it must recover it and must not cost pose accuracy."""
+    rng = np.random.default_rng(5)
+    survey = _survey()
+    b_err, t_plain, t_cal = [], [], []
+    for k in range(12):
+        T_true = se3.from_xyz_rpy(*rng.uniform([-25, -20, 1.5], [25, 20, 1.7]), 0, 0, rng.uniform(-np.pi, np.pi))
+        ids, P, C = _observe(T_true, survey, rng)
+        b_true = (-1) ** k * 0.002
+        P = P * (1.0 + b_true / np.linalg.norm(P, axis=1, keepdims=True))  # every range reads b too long
+        plain = resect(ids, P, C, survey)
+        cal = resect(ids, P, C, survey, range_offset_prior_m=0.0012)
+        assert cal.ok and np.isfinite(cal.sigma_range_offset_m)
+        b_err.append(cal.range_offset_m - b_true)
+        t_plain.append(np.linalg.norm(plain.T[:3, 3] - T_true[:3, 3]))
+        t_cal.append(np.linalg.norm(cal.T[:3, 3] - T_true[:3, 3]))
+    assert np.sqrt(np.mean(np.square(b_err))) < 0.0005  # 2 mm bias known to better than 0.5 mm
+    assert np.median(t_cal) <= np.median(t_plain) + 1e-4
+    assert plain.range_offset_m == 0.0  # not estimated unless asked for

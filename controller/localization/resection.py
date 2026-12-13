@@ -12,6 +12,14 @@ Method
 4. Observability gate: minimum singular value of the target spread and condition of
    J^T W J. Stations that fail are reported as unusable instead of guessed.
 
+Range addition constant (optional 7th parameter)
+A TLS carries a small range bias that is constant for one setup (datasheet: 1.2 mm + 10 ppm).
+It moves every target, and every scanned point, along its own line of sight. Because the
+spheres surround the instrument the bias is observable: it is the part of the residuals that
+points radially for all targets at once. With `range_offset_prior_m` set, the solver
+estimates b with a Gaussian prior and returns it, so the same correction can be applied to
+the point ranges of that setup (p' = p (1 - b / |p|)).
+
 Why it is enough for 3 mm: with N targets at spread s and centroid error sigma_c, the
 orientation sigma is about sigma_c / (s sqrt(N)). Ten 0.7 mm targets spread over 20 m
 give ~11 microrad (2.3 arcsec), i.e. 0.08 mm at 7 m range.
@@ -37,6 +45,8 @@ class ResectionResult:
     rms_m: float = float("nan")
     spread_min_m: float = 0.0
     message: str = ""
+    range_offset_m: float = 0.0  # estimated addition constant b (0 when not estimated)
+    sigma_range_offset_m: float = float("nan")
 
     @property
     def sigma_rot_rad(self) -> float:
@@ -63,29 +73,48 @@ def _skew(v: np.ndarray) -> np.ndarray:
     return np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
 
 
-def _gauss_newton(T, P, Q, Sm, Ss, iters=15, huber_k=2.5):
-    """Minimise sum r_i^T W_i r_i with r_i = T(P_i) - Q_i. Returns T, H (information)."""
-    H = np.eye(6)
+def unbias(P: np.ndarray, b: float) -> np.ndarray:
+    """Remove a range addition constant: move each sensor-frame point b towards the instrument."""
+    if b == 0.0:
+        return P
+    r = np.linalg.norm(P, axis=1, keepdims=True)
+    return P * (1.0 - b / np.maximum(r, 1e-9))
+
+
+def _gauss_newton(T, P, Q, Sm, Ss, iters=15, huber_k=2.5, b_prior: float | None = None, b: float = 0.0):
+    """Minimise sum r_i^T W_i r_i with r_i = T(P_i - b u_i) - Q_i. Returns T, b, H (information).
+
+    The state is (rotation, translation) and, when b_prior is given, the range constant b."""
+    nb = 0 if b_prior is None else 1
+    H = np.eye(6 + nb)
+    U = P / np.maximum(np.linalg.norm(P, axis=1, keepdims=True), 1e-9)
     for _ in range(iters):
         Rm = T[:3, :3]
-        X = P @ Rm.T + T[:3, 3]
+        X = unbias(P, b) @ Rm.T + T[:3, 3]
         r = X - Q
-        H = np.zeros((6, 6))
-        g = np.zeros(6)
+        H = np.zeros((6 + nb, 6 + nb))
+        g = np.zeros(6 + nb)
         for i in range(len(P)):
             S = Rm @ Sm[i] @ Rm.T + Ss[i]
             W = np.linalg.inv(S)
             m = float(np.sqrt(r[i] @ W @ r[i]))
             hw = 1.0 if m <= huber_k else huber_k / m
-            # d(exp(xi) T p)/dxi at 0 = [-skew(Xp - ?)...]: left perturbation about world origin
+            # d(exp(xi) T p)/dxi at 0: left perturbation about the world origin; dr/db = -R u
             J = np.hstack([-_skew(X[i]), np.eye(3)])
+            if nb:
+                J = np.hstack([J, -(Rm @ U[i])[:, None]])
             H += hw * J.T @ W @ J
             g += hw * J.T @ W @ r[i]
+        if nb:
+            H[6, 6] += 1.0 / b_prior**2
+            g[6] += b / b_prior**2
         dx = -np.linalg.solve(H, g)
-        T = se3.exp6(dx) @ T
+        T = se3.exp6(dx[:6]) @ T
+        if nb:
+            b += float(dx[6])
         if np.linalg.norm(dx) < 1e-12:
             break
-    return T, H
+    return T, b, H
 
 
 def resect(
@@ -95,8 +124,11 @@ def resect(
     survey: dict[str, tuple[np.ndarray, float]],
     min_targets: int = 4,
     min_spread_m: float = 3.0,
+    range_offset_prior_m: float | None = None,
 ) -> ResectionResult:
-    """obs_centres [N,3] sensor frame, obs_covs [N,3,3]; survey[id] = (xyz_world, sigma_m)."""
+    """obs_centres [N,3] sensor frame, obs_covs [N,3,3]; survey[id] = (xyz_world, sigma_m).
+
+    range_offset_prior_m: 1-sigma prior of the per-setup range constant; None = do not estimate."""
     ids = [i for i in obs_ids if i in survey]
     idx = [obs_ids.index(i) for i in ids]
     if len(ids) < min_targets:
@@ -114,12 +146,13 @@ def resect(
     keep = np.ones(len(ids), bool)
     T = np.eye(4)
     H = np.eye(6)
+    b = 0.0
     for _ in range(3):
         w = 1.0 / np.array([np.trace(Sm[i]) + np.trace(Ss[i]) for i in range(len(ids))])
         T = kabsch(P[keep], Q[keep], w[keep])
-        T, H = _gauss_newton(T, P[keep], Q[keep], Sm[keep], Ss[keep])
+        T, b, H = _gauss_newton(T, P[keep], Q[keep], Sm[keep], Ss[keep], b_prior=range_offset_prior_m)
         Rm = T[:3, :3]
-        r = P @ Rm.T + T[:3, 3] - Q
+        r = unbias(P, b) @ Rm.T + T[:3, 3] - Q
         m2 = np.array([r[i] @ np.linalg.inv(Rm @ Sm[i] @ Rm.T + Ss[i]) @ r[i] for i in range(len(ids))])
         new_keep = m2 < CHI2_3DOF_999
         if new_keep.sum() < min_targets:
@@ -132,12 +165,15 @@ def resect(
 
     Qk = Q[keep]
     spread = np.linalg.svd(Qk - Qk.mean(0), compute_uv=False) / np.sqrt(max(len(Qk), 1))
-    cov = np.linalg.inv(H)
-    res = P[keep] @ T[:3, :3].T + T[:3, 3] - Qk
+    cov_full = np.linalg.inv(H)
+    cov = cov_full[:6, :6]
+    res = unbias(P[keep], b) @ T[:3, :3].T + T[:3, 3] - Qk
     result = ResectionResult(
         ok=True,
         T=T,
         cov=cov,
+        range_offset_m=float(b),
+        sigma_range_offset_m=float(np.sqrt(cov_full[6, 6])) if cov_full.shape[0] == 7 else float("nan"),
         used=[i for i, k in zip(ids, keep, strict=False) if k],
         rejected=[i for i, k in zip(ids, keep, strict=False) if not k],
         rms_m=float(np.sqrt(np.mean(np.sum(res**2, 1)))),
