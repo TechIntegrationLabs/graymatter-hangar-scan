@@ -1,0 +1,14 @@
+private/
+_import/
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+runs/
+out/
+results/
+inputs/
+*.rrd
+.env
+.env.*
