@@ -717,6 +717,11 @@ class Mission:
             batch = nbv.select_batch(cands, area, remaining, self.est[unit], travel_speed=0.4,
                                      max_batch=int(sw.get("batch", 6)), station_overhead_s=overhead,
                                      travel_time=self.crane_travel_time, min_gain_per_s=self.stop_gain() / 60.0)
+        if not batch:  # say why: the best view on offer and the rate it would have to beat
+            g = [float(np.sum(area[k.visible] * remaining[k.visible] * k.weights)) for k in cands]
+            i = int(np.argmax(g))
+            self.emit("plan_empty", unit=unit, best_gain_m2=g[i], best_capture_s=float(cands[i].capture_s),
+                      min_gain_m2_per_min=self.stop_gain(), best_xyz=[float(v) for v in cands[i].xyz])
         return nbv.order_route(batch, self.est[unit][:2])
 
     def station_windows(self, rec: StationRecord, max_inc_deg: float, share: np.ndarray | None = None):
@@ -806,8 +811,13 @@ class Mission:
                 for _pb, world, sigma in self.capture_all(rec_i, w, "detail"):
                     n_pts += len(world)
                     keep = self._near_object(world, sigma)
+                    # A point the export will reject as too close to the building must not count as
+                    # sampling here, or the model reports surface as finished that the output lacks
+                    # (thin parts lying on the floor, seen at a grazing angle). It still marks space.
+                    sig_k = sigma[keep].copy()
+                    sig_k[near_hangar(self.map, world[keep], sig_k, self.export_cfg)] = np.inf
                     self.surfels.add_points(world[keep], sensor_origin=np.asarray(rec_i.T_world_sensor)[:3, 3],
-                                            sigma=sigma[keep], sigma_max=sig_max)
+                                            sigma=sig_k, sigma_max=sig_max)
                     if self.kind[unit] == "rover":
                         self.grid.mark_points(world[keep], z_max=2.1)
                     self.update_maps(rec_i, world, sigma)
