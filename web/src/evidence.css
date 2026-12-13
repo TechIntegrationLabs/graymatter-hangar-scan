@@ -13,6 +13,9 @@
 .src { font-size: 12px; color: var(--dim); margin-top: 8px; }
 .sample-note { font-size: 12.5px; color: var(--amber); border: 1px solid #8e7039; background: #3b342533; border-radius: 6px; padding: 8px 10px; margin-bottom: 6px; }
 .compare { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: clamp(16px, 2.5vw, 40px); padding: 20px var(--pad); border-top: 1px solid var(--line); background: #0d171c; }
+.compare.solo { grid-template-columns: 1fr; }
+.compare.solo .regions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); column-gap: clamp(20px, 4vw, 64px); row-gap: 9px; }
+.compare.solo .cmp-regions { border-left: 0; padding-left: 0; }
 .compare h3 { font-size: 19px; margin-bottom: 10px; }
 .cmp-regions { border-left: 1px solid var(--line); padding-left: clamp(16px, 2.5vw, 40px); min-width: 0; }
 .chart { margin: 0; }

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from "react";
-import { CoverageChart, RegionBars } from "./Charts";
+import { CoverageChart, RegionBars, hasCurve } from "./Charts";
 import type { CloudCam } from "./CloudView";
 import { AuditDetails, Dialog, EventList } from "./Dialogs";
 import { auditPassed, fmtInt, fmtMm, fmtPct, isNum, objectName, trueMetrics } from "./derive";
@@ -37,7 +37,9 @@ export default function Evidence({ run }: { run: Run }) {
   const cov3 = m?.coverage_3mm ?? m?.coverage?.["3mm"];
   const obs = m?.observable;
   const acc = m?.accuracy;
-  const bom = useServed(BOM_URL, /pdf/);
+  const bom = useServed(BOM_URL, /pdf/, true);
+  // hide the curve panel when the run has no curve (until the extras finish loading it stays, to avoid a jump)
+  const showCurve = !extras.loaded || hasCurve(extras.curve);
   const pending = !extras.loaded && !m;
 
   return (
@@ -85,11 +87,13 @@ export default function Evidence({ run }: { run: Run }) {
         {source && <p className="src">Source: {source}, evaluated after the run against ground truth.</p>}
       </aside>
 
-      <section className="compare" aria-label="Coverage analysis">
-        <div className="cmp-chart">
-          <h3>Coverage against mission time</h3>
-          <CoverageChart curve={extras.curve} />
-        </div>
+      <section className={`compare ${showCurve ? "" : "solo"}`} aria-label="Coverage analysis">
+        {showCurve && (
+          <div className="cmp-chart">
+            <h3>Coverage against mission time</h3>
+            <CoverageChart curve={extras.curve} />
+          </div>
+        )}
         <div className="cmp-regions">
           <h3>Coverage within 3 mm by region</h3>
           <RegionBars rows={extras.regions} />

@@ -3,10 +3,39 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useModels } from "./assets";
-import { sampleTrack, type Run, type Sample } from "./model";
+import { sampleTrack, type Num3, type Run, type Sample } from "./model";
 import { Cloud, Collisions, FovWedges, Floor, Hangar, Planned, Stations, TargetScans, Targets, Trails, UnitLabels } from "./Overlays";
 import { Robots } from "./Robots";
+import { boxOf, cloudBounds, fitCamera, type FitBox } from "./frame";
+import type { Cloud as CloudData } from "./ply";
 import { clock, useStore } from "./store";
+
+const ISO_DIR = new THREE.Vector3(-0.62, -0.72, 0.5);
+
+/** Box around the measured object and every station the units occupied (xy), from the floor to the object top. */
+function workBox(run: Run, cloud: CloudData | null): FitBox | null {
+  const lo = new THREE.Vector3(Infinity, Infinity, 0), hi = new THREE.Vector3(-Infinity, -Infinity, 2);
+  let near = (_: Num3) => true;
+  if (cloud && cloud.n > 0) {
+    const b = cloudBounds(cloud);
+    lo.min(b.lo);
+    hi.max(b.hi);
+    // calibration stations at the hall corners are not where the work happened: keep the stations
+    // within a few object radii (at least 12 m) of the object
+    const reach = Math.max(b.r * 3, 12);
+    near = (p) => Math.hypot(p[0] - b.c.x, p[1] - b.c.y) <= reach;
+  }
+  for (const st of run.stations) {
+    if (!near(st.pos)) continue;
+    lo.x = Math.min(lo.x, st.pos[0] - 1.5);
+    lo.y = Math.min(lo.y, st.pos[1] - 1.5);
+    hi.x = Math.max(hi.x, st.pos[0] + 1.5);
+    hi.y = Math.max(hi.y, st.pos[1] + 1.5);
+  }
+  if (!isFinite(lo.x)) return null;
+  lo.z = Math.min(lo.z, 0);
+  return boxOf(lo, hi);
+}
 
 function Ticker() {
   const last = useRef(0);
@@ -33,37 +62,41 @@ function Ticker() {
 function CameraRig({ run }: { run: Run }) {
   const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const camera = useThree((s) => s.camera);
+  const size = useThree((s) => s.size);
   const preset = useStore((s) => s.camPreset);
   const nonce = useStore((s) => s.camNonce);
   const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
   const prev = useRef(new THREE.Vector3());
   const picked = useStore((s) => s.followUnit);
   const followUnit = picked && run.tracks[picked] ? picked : run.units.find((u) => u.kind !== "crane" && run.tracks[u.id])?.id ?? run.units.find((u) => run.tracks[u.id])?.id;
+  const cloudN = useStore((s) => s.cloud?.n ?? 0);
   const followZ = (tmp: Sample) => (run.units.find((u) => u.id === followUnit)?.kind === "crane" ? tmp.z : 0.9);
 
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
     const narrow = window.innerWidth < 760;
+    const aspect = size.width / Math.max(size.height, 1);
+    const cam = camera as THREE.PerspectiveCamera;
+    const place = (b: FitBox, fill: number) => {
+      const f = fitCamera(cam, b, ISO_DIR, aspect, fill);
+      camera.position.copy(f.pos);
+      c.target.copy(f.target);
+    };
     if (preset === "overview") {
-      camera.position.set(narrow ? -70 : -52, narrow ? -90 : -66, narrow ? 62 : 44);
-      c.target.set(0, 0, 6);
+      // a small object: frame the object and the ground the units covered; a large one (the 787): the hall
+      const work = workBox(run, useStore.getState().cloud);
+      if (work && Math.max(work.size.x, work.size.y) < 48) place(work, 0.86);
+      else {
+        camera.position.set(narrow ? -70 : -52, narrow ? -90 : -66, narrow ? 62 : 44);
+        c.target.set(0, 0, 6);
+      }
     } else if (preset === "object") {
       // frame the measured preview cloud (the controller's own points, not ground truth)
       const cl = useStore.getState().cloud;
       if (cl && cl.n > 0) {
-        const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-        const step = Math.max(1, Math.floor(cl.n / 20000));
-        for (let i = 0; i < cl.n; i += step) for (let k = 0; k < 3; k++) {
-          const v = cl.pos[i * 3 + k];
-          if (v < lo[k]) lo[k] = v;
-          if (v > hi[k]) hi[k] = v;
-        }
-        const cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2, cz = (lo[2] + hi[2]) / 2;
-        const r = Math.max(Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2, 2.5);
-        const d = r * (narrow ? 3.4 : 2.5);
-        camera.position.set(cx - d * 0.62, cy - d * 0.7, cz + d * 0.48);
-        c.target.set(cx, cy, cz);
+        const b = cloudBounds(cl);
+        place(b.r < 2.5 ? boxOf(b.c.clone().subScalar(1.4), b.c.clone().addScalar(1.4)) : b, 0.8);
       }
     } else if (preset === "top") {
       camera.position.set(0, -0.5, narrow ? 140 : 105);
@@ -78,7 +111,7 @@ function CameraRig({ run }: { run: Run }) {
     }
     c.update();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset, nonce, run, followUnit]);
+  }, [preset, nonce, run, followUnit, cloudN]);
 
   useFrame(() => {
     const c = controls.current;

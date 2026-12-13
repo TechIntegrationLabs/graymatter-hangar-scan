@@ -226,7 +226,9 @@ export async function loadFromUrl(base: string, label?: string) {
     const sample = (report as { synthetic?: boolean } | null)?.synthetic === true || /(^|\/)sample\/$/.test(dir);
     useStore.setState({ base: dir, mode: sample ? "sample" : "recorded", extras: NO_EXTRAS });
     useStore.getState().setRun(run, report as Report | null, cloud, label ?? dir, [...warnings, ...run.notes], cloudNote);
-    void loadExtras(dir);
+    // the bundled synthetic sample ships only replay, report and preview: do not ask for eval or audit files
+    if (sample) useStore.setState({ extras: { ...NO_EXTRAS, loaded: true } });
+    else void loadExtras(dir);
   } catch (e) {
     useStore.getState().setLoading(false, (e as Error).message);
   }

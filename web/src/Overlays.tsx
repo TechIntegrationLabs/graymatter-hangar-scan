@@ -7,6 +7,10 @@ import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { ASSET_BASE } from "./assets";
 import { CRANE_HEAD_SPACING, fmtClock, sampleTrack, type Num3, type Run, type Sample, type Track } from "./model";
+import { HANGAR_PLANES, planesChanged } from "./clip";
+import { cloudMaterial, updateCloudMaterial } from "./cloudMaterial";
+import { cloudBounds, pointSpacing } from "./frame";
+import { HangarDress } from "./HangarDress";
 import { clock, useStore } from "./store";
 
 export const ROOF_Z = 24.5;
@@ -27,7 +31,7 @@ export const SENSOR_COLORS = ["#22d3ee", "#3b82f6", "#22c55e", "#f59e0b", "#94a3
  * Clipping planes shared by the hangar shell and its light strips. In cutaway mode the roof is off and
  * the walls that face the camera are cut away every frame, so the far walls stay solid and lit.
  */
-const HANGAR_PLANES: THREE.Plane[] = [];
+
 const WALL_X = 38;
 const WALL_Y = 34;
 
@@ -37,10 +41,10 @@ function shadeHangar(src: THREE.BufferGeometry): THREE.BufferGeometry {
   const pos = g.getAttribute("position") as THREE.BufferAttribute;
   const nrm = g.getAttribute("normal") as THREE.BufferAttribute;
   const col = new Float32Array(pos.count * 3);
-  const low = new THREE.Color("#1d3138");
-  const mid = new THREE.Color("#35525b");
-  const high = new THREE.Color("#22363d");
-  const deck = new THREE.Color("#4c6a70");
+  const low = new THREE.Color("#2a434b");
+  const mid = new THREE.Color("#46666f");
+  const high = new THREE.Color("#2f4850");
+  const deck = new THREE.Color("#6f9096");
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const z = pos.getZ(i);
@@ -81,25 +85,6 @@ export function Hangar() {
       }),
     [],
   );
-  const strips = useMemo(() => {
-    // ceiling light bars along the walls, as in a real hangar; drawn as small emissive boxes
-    const out: { p: [number, number, number]; r: number }[] = [];
-    for (let x = -32; x <= 32; x += 8) for (const y of [-35.6, 35.6]) for (const z of [9.5, 16.5]) out.push({ p: [x, y, z], r: 0 });
-    for (let y = -28; y <= 28; y += 8) for (const x of [-39.6, 39.6]) for (const z of [9.5, 16.5]) out.push({ p: [x, y, z], r: Math.PI / 2 });
-    return out;
-  }, []);
-  const stripMat = useMemo(() => new THREE.MeshBasicMaterial({ color: "#d9f7ef", clippingPlanes: HANGAR_PLANES, toneMapped: false }), []);
-  const stripRef = useRef<THREE.InstancedMesh>(null);
-  useEffect(() => {
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    strips.forEach((s, i) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 0, 1), s.r);
-      m.compose(new THREE.Vector3(...s.p), q, new THREE.Vector3(1, 1, 1));
-      stripRef.current?.setMatrixAt(i, m);
-    });
-    if (stripRef.current) stripRef.current.instanceMatrix.needsUpdate = true;
-  }, [strips, show]);
   const key = useRef("");
   useFrame(({ camera }) => {
     const parts: string[] = [];
@@ -123,15 +108,13 @@ export function Hangar() {
       if (p === "y+") HANGAR_PLANES.push(new THREE.Plane(new THREE.Vector3(0, -1, 0), WALL_Y));
     }
     material.needsUpdate = true;
-    stripMat.needsUpdate = true;
+    planesChanged();
   });
   if (!show || !geometry) return null;
   return (
     <>
       <mesh geometry={geometry} material={material} renderOrder={1} />
-      <instancedMesh ref={stripRef} args={[undefined, stripMat, strips.length]} frustumCulled={false}>
-        <boxGeometry args={[2.6, 0.12, 0.22]} />
-      </instancedMesh>
+      <HangarDress />
     </>
   );
 }
@@ -146,8 +129,8 @@ function floorTexture(): THREE.CanvasTexture {
   c.height = H * k;
   const g = c.getContext("2d")!;
   const grad = g.createRadialGradient(c.width / 2, c.height / 2, 40, c.width / 2, c.height / 2, c.width * 0.62);
-  grad.addColorStop(0, "#223239");
-  grad.addColorStop(1, "#131f25");
+  grad.addColorStop(0, "#2b3d44");
+  grad.addColorStop(1, "#18262c");
   g.fillStyle = grad;
   g.fillRect(0, 0, c.width, c.height);
   // concrete slabs, 8 m joints, and faint speckle
@@ -159,20 +142,20 @@ function floorTexture(): THREE.CanvasTexture {
   }
   const X = (x: number) => (x + W / 2) * k;
   const Y = (y: number) => (H / 2 - y) * k;
-  g.strokeStyle = "rgba(160,200,205,0.10)";
+  g.strokeStyle = "rgba(170,210,214,0.16)";
   g.lineWidth = 2;
   for (let x = -40; x <= 40; x += 4) { g.beginPath(); g.moveTo(X(x), 0); g.lineTo(X(x), c.height); g.stroke(); }
   for (let y = -36; y <= 36; y += 4) { g.beginPath(); g.moveTo(0, Y(y)); g.lineTo(c.width, Y(y)); g.stroke(); }
   // parking box (muted yellow paint), dashed centre line and bay ticks with numbers
-  g.strokeStyle = "rgba(214,190,96,0.42)";
-  g.lineWidth = 0.22 * k;
+  g.strokeStyle = "rgba(226,196,92,0.78)";
+  g.lineWidth = 0.26 * k;
   g.strokeRect(X(-35), Y(31), 70 * k, 62 * k);
   g.setLineDash([2 * k, 1.5 * k]);
   g.lineWidth = 0.12 * k;
-  g.strokeStyle = "rgba(214,190,96,0.30)";
+  g.strokeStyle = "rgba(226,196,92,0.6)";
   g.beginPath(); g.moveTo(X(-35), Y(0)); g.lineTo(X(35), Y(0)); g.stroke();
   g.setLineDash([]);
-  g.fillStyle = "rgba(200,225,228,0.30)";
+  g.fillStyle = "rgba(214,234,236,0.55)";
   g.font = `700 ${1.4 * k}px Arial`;
   g.textAlign = "center";
   g.textBaseline = "middle";
@@ -180,6 +163,28 @@ function floorTexture(): THREE.CanvasTexture {
   for (let x = -32; x <= 32; x += 8) {
     g.fillRect(X(x) - 0.06 * k, Y(-31) - 1.6 * k, 0.12 * k, 1.6 * k);
     g.fillText(String(n++), X(x), Y(-33));
+  }
+  // north side bays, the same ticks mirrored
+  n = 31;
+  for (let x = -32; x <= 32; x += 8) {
+    g.fillRect(X(x) - 0.06 * k, Y(31), 0.12 * k, 1.6 * k);
+    g.fillText(String(n++), X(x), Y(33));
+  }
+  // clearance lines: dashed white lanes 3 m inside the parking box, and hatched keep-clear corners
+  g.setLineDash([1.2 * k, 1.2 * k]);
+  g.strokeStyle = "rgba(220,236,238,0.32)";
+  g.lineWidth = 0.1 * k;
+  g.strokeRect(X(-32), Y(28), 64 * k, 56 * k);
+  g.setLineDash([]);
+  g.strokeStyle = "rgba(226,196,92,0.45)";
+  g.lineWidth = 0.18 * k;
+  for (const [cx, cy, sx, sy] of [[-40, 36, 1, -1], [40, 36, -1, -1], [-40, -36, 1, 1], [40, -36, -1, 1]]) {
+    for (let d = 1; d < 5; d += 1) {
+      g.beginPath();
+      g.moveTo(X(cx + sx * d), Y(cy));
+      g.lineTo(X(cx), Y(cy + sy * d));
+      g.stroke();
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -243,19 +248,6 @@ export function Targets({ run }: { run: Run }) {
 }
 
 // ---------------------------------------------------------------- point cloud
-let _dot: THREE.CanvasTexture | null = null;
-function dotTexture() {
-  if (_dot) return _dot;
-  const c = document.createElement("canvas");
-  c.width = c.height = 32;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#fff";
-  g.beginPath();
-  g.arc(16, 16, 15, 0, Math.PI * 2);
-  g.fill();
-  _dot = new THREE.CanvasTexture(c);
-  return _dot;
-}
 const HEIGHT_STOPS = ["#3b82f6", "#22d3ee", "#22c55e", "#f59e0b"].map((c) => new THREE.Color(c));
 
 export function Cloud() {
@@ -277,11 +269,14 @@ export function Cloud() {
     if (colorBy === "sensor") {
       const pal: THREE.Color[] = [];
       for (let k = 0; k < 256; k++) pal.push(new THREE.Color(sensorColor(run, k)));
+      // sensor colour, lit by height (darker low, brighter high) so the shape reads within one colour
+      const span = Math.max(cloud.zmax - cloud.zmin, 1e-6);
       for (let i = 0; i < cloud.n; i++) {
         const c = pal[cloud.sensor[i]];
-        col[i * 3] = c.r;
-        col[i * 3 + 1] = c.g;
-        col[i * 3 + 2] = c.b;
+        const h = 0.55 + 0.6 * Math.min(Math.max((cloud.pos[i * 3 + 2] - cloud.zmin) / span, 0), 1);
+        col[i * 3] = c.r * h;
+        col[i * 3 + 1] = c.g * h;
+        col[i * 3 + 2] = c.b * h;
       }
     } else {
       const span = Math.max(cloud.zmax - cloud.zmin, 1e-6);
@@ -299,12 +294,21 @@ export function Cloud() {
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
   }, [geo, cloud, colorBy, run]);
   useEffect(() => () => geo?.dispose(), [geo]);
+  // world size of one point: a little over the preview's mean spacing (so a 2 M point airliner stays a
+  // cloud, not a blob), capped by the user setting
+  const world = useMemo(() => {
+    if (!cloud || !cloud.n) return size;
+    const b = cloudBounds(cloud);
+    return Math.min(Math.max(pointSpacing(cloud, b) * 0.95, 0.006), size);
+  }, [cloud, size]);
+  const centre = useMemo(() => (cloud && cloud.n ? cloudBounds(cloud) : null), [cloud]);
+  const mat = useMemo(() => cloudMaterial(), []);
+  const gl = useThree((s) => s.gl);
+  useFrame(({ camera, size: vp }) => {
+    updateCloudMaterial(mat, camera as THREE.PerspectiveCamera, vp.height * gl.getPixelRatio(), world, centre?.c ?? null, centre?.r ?? 0);
+  });
   if (!geo || !show) return null;
-  return (
-    <points geometry={geo} frustumCulled={false}>
-      <pointsMaterial size={size} sizeAttenuation vertexColors depthWrite map={dotTexture()} alphaTest={0.5} transparent={false} />
-    </points>
-  );
+  return <points geometry={geo} material={mat} frustumCulled={false} />;
 }
 
 // ---------------------------------------------------------------- lines
