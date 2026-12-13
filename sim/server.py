@@ -58,7 +58,7 @@ DOCKS = [
     (-18.0, -33.0, math.pi / 2), (18.0, 33.0, -math.pi / 2), (18.0, -33.0, math.pi / 2), (-18.0, 33.0, -math.pi / 2),
 ]  # fmt: skip
 CRANE_LIMITS = {"bx": (-38.0, 38.0), "ty": (-34.0, 34.0)}
-CRANE_HEAD_SPACING_M = 3.0  # [ASM] distance between scanners on the spreader beam under the hook
+CRANE_HEAD_SPACING_M = 0.6  # [ASM] distance between scanners in the cluster under the hook (bodies are 0.24 m wide)
 CRANE_MAX_Z = 20.0  # [ASM] hook cannot rise into the runway girders
 
 
@@ -111,7 +111,7 @@ class Simulator:
             n_sensors += 1
         for j in range(int(crane)):
             uid = f"crane_{j}"
-            # one inverted scanner per head, spaced along a spreader beam under the hook block
+            # one inverted scanner per head, side by side on a short frame under the hook block
             heads = max(1, min(int(crane_heads), 4))
             offs = [(h - (heads - 1) / 2.0) * CRANE_HEAD_SPACING_M for h in range(heads)]
             u = Crane(uid, hcfg, float(sens["RTC700"]["sim"]["sway_residual_m"]), seed, self.col, head_offsets_y=offs)
@@ -330,7 +330,8 @@ class Simulator:
             return self._ack(False, uid, str(e))
         self.stats["cast_wall_s"] += time.time() - w0
         n = len(res.xyz)
-        dur = tls.duration(res.n_cols, res.n_rays, n, tls.settle_due())
+        cols = tls.charged_columns(cmd.az_min, cmd.az_max, cmd.step, res.n_cols)
+        dur = tls.duration(cols, cmd.step, n, tls.settle_due())
         tls.last_scanned_setup = tls.unit.setup_id
         tls.unit.consume(active_s=dur, scan_s=dur)
         t1 = self._instrument_end(tls, t0, dur)

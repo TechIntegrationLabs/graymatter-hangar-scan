@@ -801,8 +801,9 @@ class Mission:
             self.look_around(rec)
         sig_max = float(self.cfg["export"].get("max_predicted_sigma_m", 0.0025)) * 0.6
         n_pts = 0
-        # Heads working side by side split the surface by azimuth about the hook, in arcs that
-        # take equal sweep time, so a station with N heads takes about 1/N of the scanning time.
+        # Heads mounted side by side share the surface by direction about the hook: each takes a
+        # pair of opposite arcs (one mirror turn measures both), sized for equal sweep time, so a
+        # station with N heads takes about 1/N of the scanning time.
         shares = [None]
         if len(recs) > 1:
             c, _nrm, _area, _frac, _valid, need = self._need(unit)
@@ -812,11 +813,9 @@ class Mission:
             rs = np.maximum(np.linalg.norm(d, axis=1), 0.5)
             step = np.clip(self.s_target * 0.8 / rs, self.finest[unit], 16 * self.finest[unit])
             todo = need & (rs < 30.0)
-            off = org[:, :2] - ctr[:2]
-            side = np.where(np.linalg.norm(off, axis=1) > 0.2, np.arctan2(off[:, 1], off[:, 0]), np.nan)
             az = np.arctan2(d[:, 1], d[:, 0])
             head = np.zeros(len(c), int)
-            head[todo] = nbv.split_heads(az[todo], 1.0 / step[todo], side)
+            head[todo] = nbv.split_heads_paired(az[todo], 1.0 / step[todo], len(recs))
             shares = [head == i for i in range(len(recs))]
         plans = [(r, self.station_windows(r, float(sw.get("max_incidence_deg", 70)), sh))
                  for r, sh in zip(recs, shares)]

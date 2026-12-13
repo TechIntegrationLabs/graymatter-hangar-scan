@@ -20,8 +20,13 @@ Model (all numbers come from the `sim` block of config/sensors.yaml):
    difference and a sub-ray spread below 3 beam radii, so they are skipped; beyond 75 deg
    the pixel is flagged mixed analytically (a slope spreads sub-ray ranges by b*tan(inc)).
    Features thinner than the grid step with small depth jump (<3 b) are not flagged.
- * Timing: duration = max(n_rays / points_per_s, n_columns / column_rate) + settle (once
-   per setup) + upload. column_rate is calibrated from full_dome_s_at_6mm.
+ * Timing: the mirror turns at a fixed rate and the head rotates under it, so a scan costs
+   head rotation: duration = columns of rotation / mirror turns per second + settle (once per
+   setup) + upload. One mirror turn measures the column ahead of the head and the column behind
+   it, which is why a full dome needs half a turn of the head; the mirror rate is calibrated on
+   that (full_dome_s_at_6mm) and capped by the pulse rate at fine steps. A window on one side
+   only therefore costs twice as much per column as a full circle. Within one setup, a window
+   and the window opposite it at the same step share their rotation (TLS.charged_columns).
 """
 from __future__ import annotations
 
@@ -45,6 +50,7 @@ MIN_STEP = 5e-5
 SUBRAY_MAX_RANGE_M = 30.0
 GRAZING_COS = math.cos(math.radians(75.0))
 DOME_STEP_RAD = 0.0006  # 6 mm at 10 m
+PAIR_BINS = 1800  # azimuth bins over half a turn (0.1 deg) for the rotation shared by opposite windows
 
 
 class CaptureTooLarge(ValueError):
@@ -108,6 +114,17 @@ class TLSParams:
         (6 mm at 10 m) takes full_dome_s_at_6mm: (2*pi/0.0006) / full_dome_s."""
         return (2 * math.pi / DOME_STEP_RAD) / self.full_dome_s
 
+    @property
+    def mirror_rate(self) -> float:
+        """Mirror turns per second: a full dome at 0.6 mrad is half a turn of the head, one
+        mirror turn per azimuth step, in full_dome_s_at_6mm."""
+        return (math.pi / DOME_STEP_RAD) / self.full_dome_s
+
+    def turn_rate(self, step: float) -> float:
+        """Mirror turns per second usable at this step: the pulse rate must cover a whole turn
+        (2*pi / step points), which slows the finest settings."""
+        return min(self.mirror_rate, self.pts_per_s * step / (2 * math.pi))
+
 
 @dataclass
 class CaptureResult:
@@ -158,6 +175,8 @@ class TLS:
         self.capture_count = 0
         self.target_scan_count = 0
         self.last_scanned_setup = -1
+        self._credit: dict[int, np.ndarray] = {}  # per step: rotation already paid for the opposite side
+        self._credit_setup = -1
 
     # ------------------------------------------------------------------ pose
     def nominal_mount(self) -> np.ndarray:
@@ -188,8 +207,32 @@ class TLS:
     def settle_due(self) -> bool:
         return self.last_scanned_setup != self.unit.setup_id
 
-    def duration(self, n_cols: int, n_rays: int, n_returns: int, settle: bool) -> float:
-        base = max(n_rays / self.p.pts_per_s, n_cols / self.p.column_rate)
+    def charged_columns(self, az_min: float, az_max: float, step: float, n_cols: int) -> float:
+        """Columns of head rotation this window costs. Each mirror turn measures the azimuth
+        ahead and the azimuth behind, so within one setup a window is free where the window
+        opposite it (same step) has been paid for, and paying for one pays for its opposite."""
+        sid = self.unit.setup_id
+        if self._credit_setup != sid:
+            self._credit, self._credit_setup = {}, sid
+        bin_w = math.pi / PAIR_BINS
+        nb = min(int(round((az_max - az_min) / bin_w)), 2 * PAIR_BINS)
+        if nb <= 0:
+            return float(n_cols)
+        cr = self._credit.setdefault(int(round(step * 1e9)), np.zeros((2, PAIR_BINS), bool))
+        b0 = int(math.floor((az_min + math.pi) / bin_w + 0.5))
+        charged = 0
+        for b in range(b0, b0 + nb):
+            side, q = (b // PAIR_BINS) % 2, b % PAIR_BINS
+            if cr[side, q]:
+                cr[side, q] = False
+            else:
+                charged += 1
+                cr[1 - side, q] = True
+        return n_cols * charged / nb
+
+    def duration(self, n_cols: float, step: float, n_returns: int, settle: bool) -> float:
+        """Seconds for n_cols columns of head rotation at this step (see charged_columns)."""
+        base = n_cols / self.p.turn_rate(step)
         return base + (self.p.settle_s if settle else 0.0) + n_returns / 1e6 * self.p.upload_s_per_mpts
 
     def targets_duration(self, n_obs: int, settle: bool) -> float:

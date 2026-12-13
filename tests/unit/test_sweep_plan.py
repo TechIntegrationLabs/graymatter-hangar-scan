@@ -35,17 +35,18 @@ def test_empty_plan_and_time():
     assert nbv.sweep_plan(np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0), np.zeros(0), 0.0003) == []
     runs = [(-np.pi, np.pi, 0.0, 1.0, 0.0006)]
     assert abs(nbv.sweep_time(runs) - 100.0) < 0.5  # full turn at 0.6 mrad = 100 s (datasheet)
+    half = [(0.0, np.pi / 2, 0.0, 1.0, 0.0006)]
+    assert abs(nbv.sweep_time(half) - 50.0) < 0.5  # one side only: every column is its own mirror turn
+    both = half + [(-np.pi, -np.pi / 2, 0.0, 1.0, 0.0006)]
+    assert abs(nbv.sweep_time(both) - 50.0) < 0.5  # the opposite quarter rides on the same turns
+    mixed = half + [(-np.pi, -np.pi / 2, 0.0, 1.0, 0.0012)]
+    assert abs(nbv.sweep_time(mixed) - 75.0) < 0.5  # a different step is a separate pass
 
 
-def test_elevation_window_is_local_to_each_direction():
-    """A tall feature in one direction must not widen the elevation window of the whole sweep."""
-    az_deg = np.concatenate([np.linspace(-60, 60, 80), np.full(30, 100.0)])
-    el_deg = np.concatenate([np.zeros(80), np.linspace(-40, 70, 30)])
-    az, el, r, need, pad = _patches(az_deg, el_deg, np.full(110, 8.0))
+def test_opposite_directions_get_the_same_step():
+    az, el, r, need, pad = _patches([20, 200], [0, 0], [3.0, 6.0])
+    alone = nbv.sweep_plan(az[:1], el[:1], r[:1], need[:1], pad[:1], 0.0003)
+    assert min(s for *_w, s in alone) > 0.0005  # the near patch on its own takes a coarse step
     runs = nbv.sweep_plan(az, el, r, need, pad, 0.0003)
-    low = [e1 - e0 for a0, a1, e0, e1, _ in runs if a1 < np.radians(70)]
-    tall = [e1 - e0 for a0, a1, e0, e1, _ in runs if a0 <= np.radians(100) <= a1]
-    assert max(low) < np.radians(15) and max(tall) > np.radians(100)
-    rays = sum((a1 - a0) / s * (e1 - e0) / s for a0, a1, e0, e1, s in runs)
-    union = (np.radians(125 + 62)) / 0.0003 * np.radians(112) / 0.0003
-    assert rays < 0.25 * union
+    steps = {round(s, 9) for *_w, s in runs}
+    assert steps == {0.0003}  # with a far patch opposite, both ride on the finer pass

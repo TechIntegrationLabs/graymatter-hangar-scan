@@ -21,7 +21,7 @@ def test_two_heads_are_two_sensors_on_one_unit(tmp_path):
     c = _crane(sim)
     assert len(c.sensor_ids) == 2 and len(set(c.sensor_ids)) == 2
     y = sorted(float(np.asarray(c.sensor_mounts[s]).reshape(4, 4)[1, 3]) for s in c.sensor_ids)
-    assert abs(y[0] + 1.5) < 1e-9 and abs(y[1] - 1.5) < 1e-9
+    assert abs(y[0] + 0.3) < 1e-9 and abs(y[1] - 0.3) < 1e-9  # 0.6 m apart, centred on the hook
     assert len({s for u in sim.unit_info for s in u.sensor_ids}) == 3  # ids stay unique across the fleet
     names = [n for n, _m, _t in crane_parts(y)]
     assert names.count("beam") == 1 and sum(n.startswith("scanner") for n in names) == 2
@@ -84,3 +84,20 @@ def test_heads_split_the_azimuth_into_equal_work():
     assert (hw == 0).mean() < 0.3 and (np.abs(az[hw == 0]) < np.pi / 4 + 0.05).all()
     assert abs(w[hw == 0].sum() / w.sum() - 0.5) < 0.05
     assert (split_heads(az, np.ones_like(az), [0.0]) == 0).all()
+
+
+def test_close_heads_each_take_two_opposite_arcs():
+    from controller.planning.nbv import split_heads_paired
+
+    az = np.linspace(-np.pi, np.pi, 3600, endpoint=False)
+    h = split_heads_paired(az, np.ones_like(az), 3)
+    for k in range(3):
+        mine = az[h == k]
+        assert abs(len(mine) / len(az) - 1 / 3) < 0.03
+        folded = np.mod(mine, np.pi)  # opposite directions land on the same value
+        gaps = np.diff(np.sort(folded))
+        span = np.pi - max(gaps.max(), np.sort(folded)[0] + np.pi - np.sort(folded)[-1])
+        assert span < np.pi / 3 + 0.1  # one arc of a third of the half turn, used on both sides
+        opp = np.mod(mine + 2 * np.pi, 2 * np.pi) - np.pi  # every direction has its opposite in the same share
+        assert (np.interp(opp, az, h, period=2 * np.pi).round() == k).mean() > 0.97
+    assert (split_heads_paired(az, np.ones_like(az), 1) == 0).all()

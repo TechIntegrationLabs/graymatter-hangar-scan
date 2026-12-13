@@ -17,8 +17,16 @@ import numpy as np
 import open3d as o3d
 
 FINEST_STEP = 0.0003  # RTC500 3 mm @ 10 m
-COLUMN_RATE = 104.72  # columns per second, RTC dome at 0.6 mrad in 100 s (config/sensors.yaml)
+MIRROR_RATE = 52.36  # mirror turns per second: RTC full dome (half a head turn) at 0.6 mrad in 100 s
 POINT_RATE = 2.0e6
+
+
+def turn_rate(step: float) -> float:
+    """Mirror turns per second at this step. Each turn measures the column ahead and the column
+    behind, so a full circle costs half a head turn; the pulse rate caps the finest steps."""
+    return min(MIRROR_RATE, POINT_RATE * step / (2 * np.pi))
+
+
 SETUP_S = 8.0
 
 
@@ -105,9 +113,8 @@ def scan_window(origin, pts, rng, cosi, s_target, voxel, finest_step: float = FI
     # station, so they must not force the finest step on everything else.
     need = s_target * np.clip(cosi, 0.7, 1) / rng
     step = float(np.clip(np.percentile(need, 15), finest_step, 0.005))
-    ncol = (az_max - az_min) / step
-    nrow = (el_max - el_min) / step
-    t = max(ncol * nrow / POINT_RATE, ncol / COLUMN_RATE) + SETUP_S
+    # head rotation: an arc wider than half a turn gets its far part from the back of the mirror
+    t = min(az_max - az_min, np.pi) / step / turn_rate(step) + SETUP_S
     return (float(az_min), float(az_max), float(el_min), float(el_max), step), float(t)
 
 
@@ -223,6 +230,13 @@ def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float 
             kk = ks[t == ti]
             c = int(kk[min(len(kk) - 1, int(len(kk) * step_quantile))])
             cls[ti] = c if cls[ti] < 0 else min(cls[ti], c)
+    # One mirror turn measures a direction and the one opposite, so two opposite tiles cost one
+    # rotation when they use the same step: give both the finer of the two.
+    half = n_t // 2
+    both = (cls[:half] >= 0) & (cls[half:2 * half] >= 0)
+    finer = np.minimum(cls[:half], cls[half:2 * half])
+    cls[:half][both] = finer[both]
+    cls[half:2 * half][both] = finer[both]
     # merge neighbouring tiles into one run only while that wastes few rays: same step class and
     # an elevation window that grows by no more than `el_slack` beyond what each tile needs
     runs = []
@@ -295,5 +309,28 @@ def split_heads(az, inv_step, bearings, bins: int = 180) -> np.ndarray:
     return best[1][b]
 
 
-def sweep_time(runs) -> float:
-    return float(sum((r[1] - r[0]) / r[4] for r in runs) / COLUMN_RATE)
+def split_heads_paired(az, inv_step, n_heads: int, bins: int = 180) -> np.ndarray:
+    """Share a station between scanners mounted close together under one carrier.
+
+    One mirror turn measures a direction and the direction opposite, so the unit of work is a
+    pair of opposite arcs. Folding the azimuth onto half a turn and splitting that into arcs of
+    equal sweep time gives every scanner two opposite arcs: N scanners finish a full circle in
+    1/N of the half turn one scanner needs. Returns the scanner index of every patch."""
+    az = np.asarray(az, float)
+    folded = np.arctan2(np.sin(2 * az), np.cos(2 * az))
+    return split_heads(folded, inv_step, [np.nan] * int(n_heads), bins)
+
+
+def sweep_time(runs, tile_rad: float = TILE_RAD) -> float:
+    """Seconds of head rotation for a sweep plan: opposite tiles at the same step share it."""
+    n_t = int(round(2 * np.pi / tile_rad))
+    tile = 2 * np.pi / n_t
+    half = n_t // 2
+    total = 0.0
+    for step in {r[4] for r in runs}:
+        on = np.zeros(n_t, bool)
+        for a0, a1, _e0, _e1, s in runs:
+            if s == step:
+                on[np.arange(int(round((a0 + np.pi) / tile)), int(round((a1 + np.pi) / tile))) % n_t] = True
+        total += float((on[:half] | on[half:2 * half]).sum()) * tile / step / turn_rate(step)
+    return total

@@ -55,18 +55,52 @@ def test_full_dome_timing_matches_datasheet():
     az, el = grid_axes(-math.pi, math.pi, -math.pi, math.pi, step)
     assert len(az) == round(2 * math.pi / step)
     assert tls.p.column_rate == pytest.approx(2 * math.pi / 0.0006 / 100.0)
-    base = tls.duration(len(az), len(az) * len(el), 0, settle=False)
+    assert tls.p.mirror_rate == pytest.approx(tls.p.column_rate / 2)  # one mirror turn = two columns
+    cols = tls.charged_columns(-math.pi, math.pi, step, len(az))
+    assert cols == pytest.approx(len(az) / 2, rel=0.01)  # a full circle is half a turn of the head
+    base = tls.duration(cols, step, 0, settle=False)
     assert base == pytest.approx(100.0, rel=0.01)
-    with_extras = tls.duration(len(az), len(az) * len(el), 30_000_000, settle=True)
+    with_extras = tls.duration(cols, step, 30_000_000, settle=True)
     assert with_extras == pytest.approx(100.0 + 8.0 + 15.0, rel=0.01)
 
 
 def test_window_duration_scales_with_columns():
     tls = make_tls(make_world(None, with_targets=False))
-    d1 = tls.duration(100, 100 * 60, 0, False)
-    d2 = tls.duration(200, 200 * 60, 0, False)
-    d4 = tls.duration(400, 400 * 60, 0, False)
+    d1 = tls.duration(100, 0.0006, 0, False)
+    d2 = tls.duration(200, 0.0006, 0, False)
+    d4 = tls.duration(400, 0.0006, 0, False)
     assert d2 / d1 == pytest.approx(2.0, rel=1e-6) and d4 / d1 == pytest.approx(4.0, rel=1e-6)
+
+
+def test_one_sided_window_costs_its_full_rotation_and_the_opposite_one_is_shared():
+    """The mirror measures ahead of and behind the head in the same turn: a window on one side
+    pays for every column, the window opposite it at the same step then costs no rotation."""
+    tls = make_tls(make_world(None, with_targets=False))
+    step, w = 0.0006, math.radians(60)
+    n = round(w / step)
+    tls.unit.setup_id = 5
+    assert tls.charged_columns(0.2, 0.2 + w, step, n) == pytest.approx(n)
+    assert tls.charged_columns(0.2 - math.pi, 0.2 - math.pi + w, step, n) == pytest.approx(0.0)
+    # the shared rotation is used once: scanning that side again is paid for
+    assert tls.charged_columns(0.2 - math.pi, 0.2 - math.pi + w, step, n) == pytest.approx(n)
+    # another step is another pass of the head
+    assert tls.charged_columns(1.5, 1.5 + w, step, n) == pytest.approx(n)
+    assert tls.charged_columns(1.5 - math.pi, 1.5 - math.pi + w, step * 2, n // 2) == pytest.approx(n // 2)
+    # a new setup starts from nothing
+    tls.unit.setup_id = 6
+    assert tls.charged_columns(0.2 - math.pi, 0.2 - math.pi + w, step, n) == pytest.approx(n)
+    # per column, one side alone takes twice as long as the full circle
+    one_side = tls.duration(n, step, 0, False) / n
+    full = tls.duration(round(math.pi / step), step, 0, False) / round(2 * math.pi / step)
+    assert one_side == pytest.approx(2 * full, rel=1e-6)
+
+
+def test_pulse_rate_limits_the_mirror_at_the_finest_step():
+    tls = make_tls(make_world(None, with_targets=False))
+    assert tls.p.turn_rate(0.0006) == pytest.approx(tls.p.mirror_rate)
+    fine = 0.0001
+    assert tls.p.turn_rate(fine) == pytest.approx(tls.p.pts_per_s * fine / (2 * math.pi))
+    assert tls.p.turn_rate(fine) < tls.p.mirror_rate
 
 
 def test_elevation_is_limited_and_cap_enforced():
