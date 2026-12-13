@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { modeLabel } from "./derive";
 import { Logo } from "./Icons";
 import Mission from "./Mission";
+import { PRESENT } from "./present";
 import { loadFromFiles, loadFromUrl, useStore } from "./store";
 
 const Rationale = lazy(() => import("./Rationale"));
@@ -98,6 +99,14 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  useEffect(() => {
+    // record-ready view: start each loaded run at 100x on the Mission tab, once
+    if (!PRESENT || !run || tab !== "mission") return;
+    const st = useStore.getState();
+    st.setSpeed(100);
+    st.setPlaying(true);
+  }, [run, tab]);
 
   useEffect(() => {
     // pause playback when leaving the views that show it

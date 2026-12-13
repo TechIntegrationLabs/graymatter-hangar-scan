@@ -58,6 +58,7 @@ def build() -> dict:
     rm = plats["ranger_mini"]
     cr = plats["hangar_crane"]
     mounts = rm.get("sensor_mast", {}).get("mounts", [])
+    cw = (plats.get("installed") or {}).get("catwalk_scanner") or {}
     return {
         "generated_from": ["config/sensors.yaml", "config/platforms.yaml"],
         "scanners": {k: _scanner(k, v) for k, v in sensors.items()},
@@ -88,6 +89,11 @@ def build() -> dict:
             "head_min_z": cr.get("head_min_z"),
             "sensor_head_drop_m": cr.get("sensor_head_drop_m"),
             "sway_amplitude_m": cr.get("sway_amplitude_m"),
+        },
+        "catwalk": {
+            "product": cw.get("product"),
+            "post_height_m": cw.get("post_height_m"),
+            "mounts": [{"name": m.get("name"), "xyz": m.get("xyz")} for m in cw.get("mounts", [])],
         },
     }
 

@@ -182,8 +182,9 @@ export function lanes(run: Run): Lane[] {
 }
 
 // ---------------------------------------------------------------- hardware groups (Inspection)
-export type UnitType = "crane" | "high" | "low";
+export type UnitType = "crane" | "fixed" | "high" | "low";
 export function unitType(u: { kind: string; mastZ?: number }): UnitType {
   if (u.kind === "crane") return "crane";
+  if (u.kind === "fixed") return "fixed";
   return (u.mastZ ?? 1.6) >= 1.2 ? "high" : "low";
 }

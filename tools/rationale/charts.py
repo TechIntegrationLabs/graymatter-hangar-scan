@@ -75,6 +75,35 @@ def marker(obj: str, x: float, y: float, color: str) -> str:
     return f'<circle cx="{f(x)}" cy="{f(y)}" r="5" fill="{color}"/>'
 
 
+def place_labels(labels: list[tuple[float, float, float, str, str]], top: float, bottom: float) -> list[str]:
+    """Point labels that do not overprint: a label that would collide with one already placed moves down
+    (or up near the axis) in 11 px steps. Points sharing an x value, such as one variant's objects at one
+    cost, get a readable stack instead of a smudge."""
+    step, char_w = 11.0, 5.6
+    placed: list[tuple[float, float, float]] = []  # (x left, x right, baseline y)
+    out = []
+    for x, px, y, anchor, text in sorted(labels, key=lambda q: (q[2], q[0])):
+        w = char_w * len(text)
+        lx, rx = (x - w, x) if anchor == "end" else (x, x + w)
+
+        def hits(yy: float, lx: float = lx, rx: float = rx) -> bool:
+            return any(lx < r and rx > lft and abs(yy - py) < step for lft, r, py in placed)
+
+        yy = y
+        for k in range(1, 16):
+            if not hits(yy):
+                break
+            down, up = y + step * k, y - step * k
+            yy = down if down <= bottom and not hits(down) else up if up >= top and not hits(up) else down
+        placed.append((lx, rx, yy))
+        if abs(yy - y) > step / 2:  # moved off its marker: a thin leader line keeps the pairing readable
+            out.append(f'<line x1="{f(px)}" y1="{f(y - 4)}" x2="{f(x)}" y2="{f(yy - 4)}" stroke="{MUTED}" '
+                       'stroke-width="0.75" opacity="0.7"/>')
+        out.append(f'<text x="{f(x)}" y="{f(yy)}" font-size="10" fill="{TEXT}" text-anchor="{anchor}">'
+                   f"{escape(text)}</text>")
+    return out
+
+
 def scatter(title: str, xlabel: str, pts: list[dict], xkey: str, xscale: float, xfmt) -> str:
     pts = [p for p in pts if p.get(xkey) is not None]
     if not pts:
@@ -98,14 +127,16 @@ def scatter(title: str, xlabel: str, pts: list[dict], xkey: str, xscale: float, 
              f"{escape(xlabel)}</text>")
     o.append(f'<text x="12" y="{f((y0 + y1) / 2)}" font-size="11" fill="{AXIS}" text-anchor="middle" '
              f'transform="rotate(-90 12 {f((y0 + y1) / 2)})">Coverage at 3 mm</text>')
+    labels: list[tuple[float, float, float, str, str]] = []  # (left, right, baseline y, anchor, text)
     for p in sorted(pts, key=lambda q: (q["variant"], q["object"])):
         px = x0 + (x1 - x0) * (p[xkey] / xscale) / xmax
         py = y1 - (y1 - y0) * min(p["cov"], 100) / 100
         c = color_for(p["variant"], order)
         o.append(marker(p["object"], px, py, c))
         anchor, dx = ("end", -9) if px > x1 - 50 else ("start", 9)
-        o.append(f'<text x="{f(px + dx)}" y="{f(py + 4)}" font-size="10" fill="{TEXT}" text-anchor="{anchor}">'
-                 f'{escape(p["variant"])} {escape(p["object"])}</text>')
+        text = f'{p["variant"]} {p["object"]}'
+        labels.append((px + dx, px, py + 4, anchor, text))
+    o.extend(place_labels(labels, y0 + 4, y1 + 4))
     # legend
     lx = 14
     for vid in order:
@@ -129,7 +160,7 @@ def bars(title: str, pts: list[dict]) -> str:
     vals = [p["cost"] / p["cov"] / 1000.0 for p in rows]  # thousand USD per covered percent
     vmax = nice_max(max(vals))
     row_h, top, left, right = 22, 38, 92, 54
-    height = int(top + row_h * len(rows) + 28)
+    height = int(top + row_h * len(rows) + 42)
     o = []
     for i, (p, v) in enumerate(zip(rows, vals, strict=True)):
         y = top + i * row_h
@@ -139,8 +170,9 @@ def bars(title: str, pts: list[dict]) -> str:
         o.append(f'<rect x="{left}" y="{y + 2}" width="{f(max(bw, 1))}" height="14" rx="2" '
                  f'fill="{color_for(p["variant"], order)}"/>')
         o.append(f'<text x="{f(left + bw + 6)}" y="{y + 13}" font-size="10" fill="{MUTED}">{v:.1f}k</text>')
-    o.append(f'<text x="{left}" y="{height - 8}" font-size="10" fill="{AXIS}">'
-             "Hardware cost per covered percent at 3 mm, thousand USD. Lower is better.</text>")
+    o.append(f'<text x="{left}" y="{height - 22}" font-size="10" fill="{AXIS}">'
+             "Hardware cost per covered percent at 3 mm,</text>"
+             f'<text x="{left}" y="{height - 8}" font-size="10" fill="{AXIS}">thousand USD. Lower is better.</text>')
     return frame(title, "".join(o), height)
 
 

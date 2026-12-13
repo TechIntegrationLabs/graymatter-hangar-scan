@@ -1,11 +1,11 @@
-import { Environment, Html, Lightformer, OrbitControls, RoundedBox, useGLTF } from "@react-three/drei";
+import { Environment, Html, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { ASSET_BASE, useModels, type LeicaModel, type RangerModel } from "./assets";
 import type { UnitType } from "./derive";
-import { CRANE_HEAD_SPACING } from "./model";
-import { Nut, SMAT, ScannerModel } from "./ScannerModel";
+import { CRANE_HEAD_SPACING, FIXED_POST_HEIGHT } from "./model";
+import { CraneCarrier, FixedMount, SCANNER, SMAT, ScannerModel } from "./ScannerModel";
 
 // Studio render of the real product models (AgileX Ranger Mini URDF meshes, Leica RTC datasheet-dimension
 // proxy, 145 mm survey sphere) on a light background, with callout labels anchored to the parts.
@@ -37,12 +37,14 @@ export interface CalloutDef {
   label: string;
   at: [number, number, number];
   side: "left" | "right";
+  /** secondary label, hidden on phones where the stage is too narrow for every label */
+  minor?: boolean;
 }
 
 function Callout({ c }: { c: CalloutDef }) {
   return (
     <Html position={c.at} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
-      <div className={`co ${c.side}`}>
+      <div className={`co ${c.side}${c.minor ? " minor" : ""}`}>
         <i className="dot" />
         <b className="ln" />
         <span className="tx">{c.label}</span>
@@ -113,111 +115,52 @@ function Rover({ ranger, leica, mastZ }: { ranger: RangerModel; leica: LeicaMode
   );
 }
 
-/** Bolt heads in a grid on a plate face that looks along +X (or -X with flip). */
-function Bolts({ at, cols, rows, dy, dz, flip = false }: { at: [number, number, number]; cols: number; rows: number; dy: number; dz: number; flip?: boolean }) {
-  const out: React.ReactNode[] = [];
-  for (let i = 0; i < cols; i++)
-    for (let j = 0; j < rows; j++)
-      out.push(<Nut key={`${i}-${j}`} r={0.011} t={0.012} position={[at[0], at[1] + (i - (cols - 1) / 2) * dy, at[2] + (j - (rows - 1) / 2) * dz]} rotation={[0, 0, flip ? -Math.PI / 2 : Math.PI / 2]} />);
-  return <>{out}</>;
+/** Crane carrier (hook block, spreader, inverted heads) shared with the Mission scene. */
+function CraneCluster({ heads, opticalZ }: { heads: number; opticalZ: number }) {
+  return (
+    <group position={[0, 0, opticalZ]}>
+      <CraneCarrier heads={heads} ropes={1.3} />
+    </group>
+  );
 }
 
-/**
- * Three inverted RTC700 heads on a spreader under the crane hook block (same spacing and heights as the
- * replay). The block, sheave, shackle and I-beam spreader are drawn as engineered parts for the studio
- * view; their exact shape is illustrative, only the head spacing and optical centre heights are data.
- */
-function CraneCluster({ leica, heads, opticalZ }: { leica: LeicaModel; heads: number; opticalZ: number }) {
-  const ys = Array.from({ length: heads }, (_, i) => (i - (heads - 1) / 2) * CRANE_HEAD_SPACING);
-  const oc = leica.optical_centre_above_mount_m;
-  const beamZ = opticalZ + 0.8; // spreader centre line
-  const beamL = (heads - 1) * CRANE_HEAD_SPACING + 0.5;
-  const blockZ = beamZ + 0.62; // hook block centre
-  const mountZ = opticalZ + oc; // inverted scanner mount plane
-  const hangerTop = beamZ - 0.09;
-  const plateGap = 0.16;
+/** A short run of catwalk deck with its guard rail, and the fixed scanner post bolted to it. */
+function Catwalk({ deckZ }: { deckZ: number }) {
+  const len = 2.4, w = 1.1, railH = 1.1;
+  const posts = [-len / 2, 0, len / 2];
   return (
     <group>
-      {/* wire ropes up to the trolley */}
-      {[-0.11, 0.11].map((y) => (
-        <mesh key={y} position={[0, y, blockZ + 0.85]} rotation={[Math.PI / 2, 0, 0]} material={M.steel}>
-          <cylinderGeometry args={[0.009, 0.009, 1.3, 10]} />
-        </mesh>
-      ))}
-      {/* sheave between the side plates */}
-      <group position={[0, 0, blockZ + 0.12]}>
-        <mesh rotation={[0, 0, Math.PI / 2]} material={M.steel}>
-          <cylinderGeometry args={[0.1, 0.1, plateGap - 0.03, 40]} />
-        </mesh>
-        <mesh rotation={[0, Math.PI / 2, 0]} material={SMAT.anod}>
-          <torusGeometry args={[0.105, 0.016, 12, 48]} />
-        </mesh>
-        <mesh rotation={[0, 0, Math.PI / 2]} material={SMAT.anodLight}>
-          <cylinderGeometry args={[0.022, 0.022, plateGap + 0.09, 20]} />
-        </mesh>
-      </group>
-      {/* side plates with bolts, axle nuts and a mint safety band */}
-      {[-1, 1].map((s) => (
-        <group key={s}>
-          <RoundedBox args={[0.035, 0.34, 0.42]} radius={0.012} smoothness={3} position={[s * (plateGap / 2 + 0.0175), 0, blockZ]} material={M.dark} castShadow />
-          <mesh position={[s * (plateGap / 2 + 0.036), 0, blockZ - 0.06]} material={M.accent}>
-            <boxGeometry args={[0.002, 0.3, 0.05]} />
-          </mesh>
-          <Bolts at={[s * (plateGap / 2 + 0.041), 0, blockZ - 0.14]} cols={3} rows={2} dy={0.1} dz={0.05} flip={s < 0} />
-          <Nut r={0.03} t={0.02} position={[s * (plateGap / 2 + 0.05), 0, blockZ + 0.12]} rotation={[0, 0, Math.PI / 2]} />
-        </group>
-      ))}
-      {/* lower crosshead and shackle down to the spreader lug */}
-      <RoundedBox args={[plateGap + 0.07, 0.2, 0.07]} radius={0.015} smoothness={3} position={[0, 0, blockZ - 0.24]} material={SMAT.anod} castShadow />
-      <mesh position={[0, 0, blockZ - 0.38]} rotation={[0, Math.PI / 2, 0]} material={M.steel}>
-        <torusGeometry args={[0.065, 0.016, 12, 32, Math.PI * 2]} />
+      {/* deck grating and its edge channel */}
+      <mesh position={[0, 0, deckZ - 0.02]} material={M.dark} castShadow>
+        <boxGeometry args={[w, len, 0.04]} />
       </mesh>
-      {/* spreader: I-beam with end plates, a centre lifting lug and one hanger per head */}
-      <group position={[0, 0, beamZ]}>
-        <mesh position={[0, 0, 0.075]} material={M.steel} castShadow>
-          <boxGeometry args={[0.16, beamL, 0.016]} />
+      {[-1, 1].map((s) => (
+        <mesh key={s} position={[s * (w / 2 + 0.01), 0, deckZ - 0.08]} material={M.steel}>
+          <boxGeometry args={[0.02, len, 0.16]} />
         </mesh>
-        <mesh position={[0, 0, -0.075]} material={M.steel} castShadow>
-          <boxGeometry args={[0.16, beamL, 0.016]} />
-        </mesh>
-        <mesh material={M.steel}>
-          <boxGeometry args={[0.012, beamL, 0.134]} />
-        </mesh>
-        {[-1, 1].map((s) => (
-          <mesh key={s} position={[0, s * (beamL / 2 + 0.006), 0]} material={SMAT.anod}>
-            <boxGeometry args={[0.17, 0.012, 0.17]} />
-          </mesh>
-        ))}
-        {/* stiffeners every 300 mm */}
-        {Array.from({ length: Math.floor(beamL / 0.3) }, (_, i) => -beamL / 2 + 0.15 + i * 0.3).map((y) => (
-          <mesh key={y} position={[0, y, 0]} material={M.steel}>
-            <boxGeometry args={[0.15, 0.008, 0.134]} />
-          </mesh>
-        ))}
-        <RoundedBox args={[0.02, 0.12, 0.14]} radius={0.008} smoothness={2} position={[0, 0, 0.15]} material={SMAT.anod} />
-        <mesh position={[0, 0, 0.17]} rotation={[0, 0, Math.PI / 2]} material={SMAT.anodLight}>
-          <cylinderGeometry args={[0.014, 0.014, 0.06, 16]} />
-        </mesh>
-      </group>
-      {ys.map((y, i) => (
-        <group key={i}>
-          {/* bolted clamp under the bottom flange */}
-          <RoundedBox args={[0.13, 0.1, 0.03]} radius={0.006} smoothness={2} position={[0, y, beamZ - 0.098]} material={SMAT.anod} />
-          {[-0.04, 0.04].map((dx) => (
-            <Nut key={dx} r={0.01} t={0.012} position={[dx, y, beamZ - 0.116]} rotation={[Math.PI / 2, 0, 0]} />
-          ))}
-          {/* hanger tube and the scanner mounting plate */}
-          <mesh position={[0, y, (hangerTop + mountZ) / 2 - 0.01]} rotation={[Math.PI / 2, 0, 0]} material={M.alu}>
-            <cylinderGeometry args={[0.022, 0.022, hangerTop - mountZ - 0.03, 16]} />
-          </mesh>
-          <mesh position={[0, y, mountZ + 0.008]} rotation={[Math.PI / 2, 0, 0]} material={SMAT.anod}>
-            <cylinderGeometry args={[0.075, 0.075, 0.016, 32]} />
-          </mesh>
-          <group position={[0, y, mountZ]}>
-            <Leica leica={leica} inverted />
-          </group>
-        </group>
       ))}
+      {Array.from({ length: 11 }, (_, i) => -len / 2 + 0.1 + i * 0.22).map((y) => (
+        <mesh key={y} position={[0, y, deckZ + 0.001]} material={M.steel}>
+          <boxGeometry args={[w - 0.02, 0.012, 0.004]} />
+        </mesh>
+      ))}
+      {/* guard rail on the hall side: posts, top rail, mid rail, kick plate */}
+      {posts.map((y) => (
+        <mesh key={y} position={[w / 2 - 0.03, y, deckZ + railH / 2]} rotation={[Math.PI / 2, 0, 0]} material={M.accent}>
+          <cylinderGeometry args={[0.02, 0.02, railH, 12]} />
+        </mesh>
+      ))}
+      {[railH, railH * 0.5].map((z) => (
+        <mesh key={z} position={[w / 2 - 0.03, 0, deckZ + z]} material={M.accent}>
+          <cylinderGeometry args={[0.018, 0.018, len, 12]} />
+        </mesh>
+      ))}
+      <mesh position={[w / 2 - 0.03, 0, deckZ + 0.075]} material={M.accent}>
+        <boxGeometry args={[0.008, len, 0.15]} />
+      </mesh>
+      <group position={[-0.1, 0, deckZ + FIXED_POST_HEIGHT]}>
+        <FixedMount postH={Math.max(FIXED_POST_HEIGHT - SCANNER.oc, 0.05)} />
+      </group>
     </group>
   );
 }
@@ -241,6 +184,10 @@ function shadowTex() {
 interface Framing {
   target: [number, number, number];
   cam: [number, number, number];
+  /** vertical view offset on wide screens, fraction of the height (negative moves the model down) */
+  dy?: number;
+  /** camera distance factor on phones (default 1.5) */
+  kn?: number;
 }
 
 function Rig({ f }: { f: Framing }) {
@@ -248,11 +195,11 @@ function Rig({ f }: { f: Framing }) {
   const size = useThree((s) => s.size);
   useEffect(() => {
     const narrow = size.width < size.height * 0.9;
-    const k = narrow ? 1.5 : 1.28;
+    const k = narrow ? f.kn ?? 1.5 : 1.28;
     // shift the projection so the model sits right of the title on wide screens and below it on phones
     const cam = camera as THREE.PerspectiveCamera;
     if (narrow) cam.setViewOffset(size.width, size.height, 0, -size.height * 0.1, size.width, size.height);
-    else cam.setViewOffset(size.width, size.height, -size.width * 0.13, -size.height * 0.03, size.width, size.height);
+    else cam.setViewOffset(size.width, size.height, -size.width * 0.13, size.height * (f.dy ?? -0.03), size.width, size.height);
     cam.updateProjectionMatrix();
     camera.position.set(f.target[0] + (f.cam[0] - f.target[0]) * k, f.target[1] + (f.cam[1] - f.target[1]) * k, f.target[2] + (f.cam[2] - f.target[2]) * k);
     camera.lookAt(...f.target);
@@ -282,8 +229,8 @@ function Model({ type, heads, mastZ, callouts }: { type: StudioType; heads: numb
     const k = 4, z0 = 0.32;
     cs = [
       { id: "mirror", label: "Rotating mirror drum", at: [0.05 * k, 0, z0 + 0.12 * k], side: "right" },
-      { id: "axis", label: "Mirror axis, 145 mm above mount", at: [0, 0.12 * k, z0 + 0.145 * k], side: "right" },
-      { id: "fork", label: "Fork housing, turns 360 deg", at: [0, -0.09 * k, z0 + 0.205 * k], side: "left" },
+      { id: "axis", label: "Mirror axis", at: [0, 0.12 * k, z0 + 0.145 * k], side: "right" },
+      { id: "fork", label: "Rotating fork housing", at: [0, -0.09 * k, z0 + 0.205 * k], side: "left" },
       { id: "cam", label: "Camera windows", at: [0.06 * k, -0.09 * k, z0 + 0.12 * k], side: "left" },
       { id: "base", label: "Base ring and status light", at: [0.06 * k, 0, z0 + 0.03 * k], side: "left" },
     ];
@@ -291,7 +238,7 @@ function Model({ type, heads, mastZ, callouts }: { type: StudioType; heads: numb
     const z = 1.25;
     parts = (
       <>
-        <CraneCluster leica={leica} heads={heads} opticalZ={z} />
+        <CraneCluster heads={heads} opticalZ={z} />
         <SurveySphere at={[0.55, 1.05, 0.62]} stand={0.5} />
       </>
     );
@@ -299,26 +246,44 @@ function Model({ type, heads, mastZ, callouts }: { type: StudioType; heads: numb
     cs = [
       { id: "hook", label: "Hook block and sheave", at: [0.11, 0, z + 1.5], side: "left" },
       { id: "beam", label: "Spreader beam", at: [0, yEnd + 0.25, z + 0.85], side: "right" },
-      { id: "head", label: `Scanner head, inverted (x${heads})`, at: [0.06, -yEnd, z + oc * 0.6], side: "left" },
-      { id: "mirror", label: "Mirror axis", at: [0, yEnd, z], side: "right" },
-      { id: "sphere", label: "Survey sphere, 145 mm", at: [0.55, 1.05, 0.62], side: "left" },
+      { id: "head", label: `Inverted heads (x${heads})`, at: [0.06, yEnd, z + oc * 0.6], side: "right" },
+      { id: "mirror", label: "Mirror axis", at: [0, -yEnd, z], side: "left" },
+      { id: "sphere", label: "Survey sphere, 145 mm", at: [0.55, 1.05, 0.62], side: "left", minor: true },
+    ];
+  } else if (type === "fixed") {
+    const deckZ = 0.25;
+    const oz = deckZ + FIXED_POST_HEIGHT;
+    parts = (
+      <>
+        <Catwalk deckZ={deckZ} />
+        <SurveySphere at={[0.2, -0.85, deckZ + 1.2]} stand={1.2 - 0.06} />
+      </>
+    );
+    cs = [
+      { id: "head", label: "Scanner head, RTC500", at: [-0.1, 0, oz + 0.05], side: "left" },
+      { id: "mirror", label: "Mirror axis", at: [-0.1, 0.1, oz], side: "right" },
+      { id: "post", label: "Steel post, bolted to deck", at: [-0.1, 0, deckZ + 0.7], side: "left" },
+      { id: "rail", label: "Catwalk guard rail", at: [0.52, -0.9, deckZ + 1.1], side: "right" },
+      { id: "sphere", label: "Survey sphere", at: [0.2, -0.85, deckZ + 1.2], side: "left", minor: true },
     ];
   } else {
+    // survey sphere on a stand behind the rover, placed so its label clears the other callouts
+    const sphere: [number, number, number] = type === "high" ? [-0.7, 0.25, Math.max(mastZ * 0.75, 0.95)] : [0.05, 0.8, 0.95];
     const topZ = Math.max(mastZ - oc, ranger.mast.bottom_z_above_floor + 0.02);
     parts = (
       <>
         <Rover ranger={ranger} leica={leica} mastZ={mastZ} />
-        <SurveySphere at={[0.75, 0.55, Math.max(mastZ * 0.75, 0.55)]} stand={Math.max(mastZ * 0.75, 0.55) - 0.06} />
+        <SurveySphere at={sphere} stand={sphere[2] - 0.06} />
       </>
     );
     cs = [
       { id: "head", label: "Scanner head", at: [0, 0, topZ + 0.2], side: "left" },
       { id: "mirror", label: "Mirror axis", at: [0, 0, mastZ], side: "right" },
       type === "high"
-        ? { id: "mast", label: "Mast, 1.60 m optical centre", at: [0, 0, (ranger.mast.bottom_z_above_floor + topZ) / 2], side: "left" }
-        : { id: "mast", label: "Low mount riser", at: [0, 0, (ranger.mast.bottom_z_above_floor + topZ) / 2], side: "left" },
+        ? { id: "mast", label: `Mast, ${mastZ.toFixed(2)} m optical centre`, at: [0, 0, (ranger.mast.bottom_z_above_floor + topZ) / 2], side: "right" }
+        : { id: "mast", label: "Low mount riser", at: [0, 0, (ranger.mast.bottom_z_above_floor + topZ) / 2], side: "right" },
       { id: "base", label: "Rover base", at: [-0.3, 0, ranger.base_link_height_m + 0.02], side: "left" },
-      { id: "sphere", label: "Survey sphere, 145 mm", at: [0.75, 0.55, Math.max(mastZ * 0.75, 0.55)], side: "right" },
+      { id: "sphere", label: "Survey sphere", at: sphere, side: type === "high" ? "left" : "right", minor: true },
     ];
   }
   return (
@@ -331,9 +296,11 @@ function Model({ type, heads, mastZ, callouts }: { type: StudioType; heads: numb
 
 export default function Studio({ type, heads, mastZ, callouts = true }: { type: StudioType; heads: number; mastZ: number; callouts?: boolean }) {
   const f: Framing = useMemo(() => {
-    if (type === "scanner") return { target: [0.05, 0, 0.62], cam: [2.6, -2.9, 1.65] };
-    if (type === "crane") return { target: [0.1, 0.05, 1.95], cam: [3.3, -3.5, 3.0] };
-    if (type === "high") return { target: [0.15, 0.1, 0.85], cam: [2.6, -2.9, 1.75] };
+    // scanner close-up: aim at the middle of the 4x head and stand, so it sits centred in the stage
+    if (type === "scanner") return { target: [0.05, 0, 0.74], cam: [3.4, -3.75, 2.05], dy: 0, kn: 1.15 };
+    if (type === "crane") return { target: [0.1, 0.05, 1.85], cam: [3.75, -3.95, 3.05] };
+    if (type === "fixed") return { target: [0.1, 0, 1.05], cam: [3.5, -3.8, 2.6], kn: 1.7 };
+    if (type === "high") return { target: [0.1, 0.1, 0.82], cam: [3.0, -3.35, 1.85] };
     return { target: [0.15, 0.1, 0.42], cam: [2.0, -2.2, 1.25] };
   }, [type]);
   return (

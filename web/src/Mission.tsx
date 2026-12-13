@@ -3,6 +3,7 @@ import { captureCount, collisionCount, fmtDur, fmtInt, isNum, objectName, output
 import { Icon, type IconName } from "./Icons";
 import type { Run } from "./model";
 import Transport from "./Transport";
+import { PRESENT } from "./present";
 import { useStore, type CamPreset, type Layers, type RoofMode } from "./store";
 
 const Scene = lazy(() => import("./Scene"));
@@ -99,7 +100,7 @@ export default function Mission({ run, onOpenFiles }: { run: Run; onOpenFiles: (
   const eyebrow = mode === "sample" ? "Sample replay, synthetic data" : mode === "local" ? "Replay from local files" : "Recorded mission";
 
   return (
-    <div className="ws mission">
+    <div className={`ws mission${PRESENT ? " present" : ""}`}>
       <section className="viewport" aria-label="3D replay">
         <Suspense fallback={<div className="empty"><p>Loading 3D scene...</p></div>}>
           <Scene run={run} />
@@ -110,8 +111,8 @@ export default function Mission({ run, onOpenFiles }: { run: Run; onOpenFiles: (
         </div>
         <ToolRail run={run} />
         <UnitChips run={run} />
-        {cloudNote && <div className="cloud-note" role="status">{cloudNote}</div>}
-        <div className="footnote">Drag to orbit, scroll to zoom, space to play</div>
+        {!PRESENT && cloudNote && <div className="cloud-note" role="status">{cloudNote}</div>}
+        {!PRESENT && <div className="footnote">Drag to orbit, scroll to zoom, space to play</div>}
       </section>
 
       <aside className="rail" aria-label="Mission summary">
