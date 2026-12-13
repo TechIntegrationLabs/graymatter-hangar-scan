@@ -331,7 +331,7 @@ function Model({ type, heads, mastZ, callouts }: { type: StudioType; heads: numb
 
 export default function Studio({ type, heads, mastZ, callouts = true }: { type: StudioType; heads: number; mastZ: number; callouts?: boolean }) {
   const f: Framing = useMemo(() => {
-    if (type === "scanner") return { target: [0.05, 0, 0.74], cam: [2.7, -3.0, 1.9] };
+    if (type === "scanner") return { target: [0.05, 0, 0.62], cam: [2.6, -2.9, 1.65] };
     if (type === "crane") return { target: [0.1, 0.05, 1.95], cam: [3.3, -3.5, 3.0] };
     if (type === "high") return { target: [0.15, 0.1, 0.85], cam: [2.6, -2.9, 1.75] };
     return { target: [0.15, 0.1, 0.42], cam: [2.0, -2.2, 1.25] };
