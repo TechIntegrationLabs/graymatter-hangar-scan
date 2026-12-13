@@ -40,3 +40,9 @@ localization:
   aimed_max_sigma_pos_m: 0.0009
   estimate_range_offset: true    # solve the per-setup range constant from the spheres and remove it from the points
   range_offset_prior_m: 0.0012   # 1-sigma prior: datasheet range accuracy (1.2 mm + 10 ppm)
+
+# Quality profiles (HANGAR_PROFILE or `--quality`). "full" is the configuration above.
+profiles:
+  fast:                            # preview: about a sixth of the rays, not a 3 mm scan
+    sweep: {target_spacing_m: 0.006, coverage_cell_m: 0.00625}
+    export: {voxel_m: 0.003, min_spacing_m: 0.005}

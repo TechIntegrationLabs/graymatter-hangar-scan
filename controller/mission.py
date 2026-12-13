@@ -106,6 +106,9 @@ class Mission:
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=True)
         self.cfg = cfg or _load_yaml("mission.yaml")
+        self.profile = os.environ.get("HANGAR_PROFILE") or "full"
+        for section, values in (self.cfg.get("profiles", {}).get(self.profile) or {}).items():
+            self.cfg.setdefault(section, {}).update(values)
         over = os.environ.get("HANGAR_CFG_OVERRIDES")  # JSON, merged per section (used for A/B runs)
         if over:
             for section, values in json.loads(over).items():
@@ -758,6 +761,8 @@ class Mission:
         report = {
             "mission_time_s": sim_mission_time,
             "unit_time_s": dict(self.clock),
+            "quality_profile": self.profile,
+            "target_spacing_m": self.s_target,
             "controller_wall_clock_s": time.time() - self.wall0,
             "export_wall_clock_s": time.time() - t_exp,
             "stations": len(self.stations),

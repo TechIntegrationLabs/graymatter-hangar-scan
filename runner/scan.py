@@ -206,6 +206,7 @@ def build_report(run_dir: Path, info: dict) -> dict:
         "audit_failures": None if audit is None else audit.get("failures"),
         "sensors_used": sensors,
         "unit_time_s": _field(ctl_rep, "unit_time_s"),
+        "quality_profile": _field(ctl_rep, "quality_profile"),
         "stations": _field(ctl_rep, "stations"),
         "exit_codes": info.get("exit_codes"),
         "versions": _versions(),
@@ -360,6 +361,7 @@ def run(args) -> int:
     base_env = dict(os.environ, PYTHONUNBUFFERED="1")
     base_env["PYTHONPATH"] = str(REPO_ROOT) + os.pathsep + base_env.get("PYTHONPATH", "")
     ctl_env = scrubbed_env([str(obj), args.object])
+    ctl_env["HANGAR_PROFILE"] = getattr(args, "quality", "full")
     ctl_env.update(PYTHONUNBUFFERED="1", PYTHONPATH=str(REPO_ROOT))
     info = {
         "run_id": f"{run_dir.name}-{uuid.uuid4().hex[:8]}",
@@ -467,6 +469,8 @@ def main(argv=None) -> int:
     ap.add_argument("--rovers", type=int, default=fleet["rovers"], help="default from config/fleet.yaml")
     ap.add_argument("--crane", type=int, default=fleet["crane"], help="default from config/fleet.yaml")
     ap.add_argument("--no-eval", action="store_true")
+    ap.add_argument("--quality", choices=["full", "fast"], default="full",
+                    help="full = 3 mm scan (default); fast = coarse preview, see config/mission.yaml profiles")
     ap.add_argument("--sim-module", default="sim.server")
     ap.add_argument("--ctrl-module", default="controller.main")
     ap.add_argument("--ctrl-timeout", type=float, default=6 * 3600)
