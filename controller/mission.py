@@ -755,9 +755,14 @@ class Mission:
         el = np.arcsin(np.clip(ps[:, 2] / rs, -1, 1))
         # a patch that several stations of one kind fail to finish is given up on by that kind
         self.surfels.mark_tried(idx, 1 if self.kind[rec.unit] == "crane" else 0)
-        need_step = self.s_target * np.clip(cosi[idx], 0.5, 1) / rs
+        # The step a patch needs shrinks with the cosine of its incidence: rows land further apart
+        # on a surface seen at a slant. step_min_cos is how far that is followed, step_quantile
+        # how many of the most demanding patches in one direction may be left for another view.
+        sw = self.cfg["sweep"]
+        need_step = self.s_target * np.clip(cosi[idx], float(sw.get("step_min_cos", 0.5)), 1) / rs
         pad = np.arctan(0.75 * self.surfels.voxel / rs)
-        return nbv.sweep_plan(az, el, rs, need_step, pad, finest)
+        return nbv.sweep_plan(az, el, rs, need_step, pad, finest,
+                              step_quantile=float(sw.get("step_quantile", 0.1)))
 
     def _near_object(self, world: np.ndarray, sigma: np.ndarray) -> np.ndarray:
         """Measured points that belong to the object model used for planning (never used for export)."""

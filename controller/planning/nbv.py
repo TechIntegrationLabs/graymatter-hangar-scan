@@ -184,7 +184,7 @@ EL_SLACK = float(np.radians(6.0))
 
 
 def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float = TILE_RAD, el_lim=EL_LIMITS,
-               el_slack: float = EL_SLACK):
+               el_slack: float = EL_SLACK, step_quantile: float = 0.1):
     """One azimuth sweep, split into runs of constant angular step.
 
     A spinning-mirror scanner takes the same time per azimuth column whatever the elevation
@@ -215,13 +215,13 @@ def sweep_plan(az, el, rng, need_step, pad, finest_step: float, tile_rad: float 
             continue
         t = (centre[sel] + d) % n_t
         ks, e0, e1 = k[sel], el[sel] - pad[sel], el[sel] + pad[sel]
-        order = np.argsort(ks)  # robust class per tile: the 10th percentile of what is asked for
+        order = np.argsort(ks)  # robust class per tile: a low quantile of what is asked for
         t, ks, e0, e1 = t[order], ks[order], e0[order], e1[order]
         np.minimum.at(lo, t, e0)
         np.maximum.at(hi, t, e1)
         for ti in np.unique(t):
             kk = ks[t == ti]
-            c = int(kk[min(len(kk) - 1, len(kk) // 10)])
+            c = int(kk[min(len(kk) - 1, int(len(kk) * step_quantile))])
             cls[ti] = c if cls[ti] < 0 else min(cls[ti], c)
     # merge neighbouring tiles into one run only while that wastes few rays: same step class and
     # an elevation window that grows by no more than `el_slack` beyond what each tile needs

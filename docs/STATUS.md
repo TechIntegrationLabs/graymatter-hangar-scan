@@ -2,6 +2,68 @@
 
 Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
+## Sun 2026-12-13 05:30 (benchmark rerun in; 787 hang found and fixed; several scanners under the crane hook)
+
+All numbers come from stored run artifacts under the runs directory (run name in brackets). Seed 1.
+Coverage is the true value from `eval/`, RMS is over 0 to 100 mm.
+
+### Benchmark after the planner fixes (`s2_*`, 6 rovers + crane; channel is `ch5`, the same object on the final code)
+
+| Object | Stations | Mission min | Wall min | Cov 3 mm % | Of observable % | RMS mm | Collisions | Audit |
+|---|---|---|---|---|---|---|---|---|
+| channel | 28 | 12.9 | 8.1 | 75.6 | 91.0 | 0.60 | 0 | pass |
+| duct | 40 | 14.6 | 15.0 | 90.9 | 92.0 | 0.60 | 0 | pass |
+| large_frame | 40 | 22.3 | 40.6 | 93.5 | 99.7 | 0.55 | 0 | pass |
+| machine_under_hook | 30 | 14.4 | 9.0 | 81.2 | 94.6 | 0.66 | 0 | pass |
+| small_part_centre | 13 | 3.9 | 3.6 | 74.8 | 92.7 | 0.60 | 0 | pass |
+| small_part_near_wall | 13 | 4.5 | 4.5 | 74.3 | 92.0 | 0.44 | 0 | pass |
+| thin_plate | 19 | 4.8 | 5.7 | 91.0 | 92.7 | 0.58 | 0 | pass |
+| vehicle | 33 | 20.8 | 13.8 | 78.3 | 78.6 | 0.80 | 0 | pass |
+
+Against the first suite (table in the 04:00 entry): small parts 40 to 75 %, thin plate 65 to 91 %, duct 81 to 91 %,
+channel 69 to 76 %. Every audit passes, no collisions, no output point beyond 100 mm from the object.
+
+What is still missing, from the eval region tables and an eval-side look at the misses:
+
+- **Faces on or just above the floor** (undersides below about 0.6 m: vehicle floor pan, machine base). No scanner in
+  the fleet fits under them. The vehicle's 78 % is this: its `z<1m, facing down` region is 3 % covered and everything
+  else is 96 to 100 %.
+- **Sparse rows on slanted faces.** On the small part and the thin plate the uncovered samples sit a median 4 to 5 mm
+  from the nearest output point, spread over the faces and not only at edges. A/B on the small part (`st_small_part_centre_*`):
+  asking for the full step on faces seen at up to 70 degrees gives 92.3 to 93.0 % of observable for no extra mission
+  time. Not adopted yet because it has not been timed on the 787.
+
+### 787: the first full run hung at the very end, and why
+
+`b787_f` (6 rovers + 1 crane scanner, code before the planner fixes, 50 min budget) finished scanning at 55.0 min
+with 51 stations and 80.7 % estimated coverage. Its export then took 68 minutes of computing (845 M stored points
+down to 198 M output points, 2.6 GB). The simulator gives up on a silent controller after 60 minutes, so it had
+already exited when the controller sent `Finish`, and the controller waited for an answer that could not come.
+
+Fixes (commit c04e080): the controller ends the mission before it starts fusing; the simulator waits 6 h; one capture
+keeps the best point per 2.0 mm cell instead of 1.5 mm (less to store and fuse); output spacing 2.2 to 2.6 mm
+(box A/B `box_r*`: 99.66 to 99.61 % of observable, 27 % fewer points); the working spool is deleted after export.
+The hung run was released by hand and its evaluation is running; its true numbers are not in yet.
+
+### Crane: one scanner was the limit on mission time
+
+In `b787_f` the six rovers were done at 18 min and the single crane scanner then worked alone to the budget. A sweep
+costs time per azimuth column, so the crane now carries up to four scanners on a spreader beam under the hook
+(`--crane-heads`, `config/fleet.yaml`). Each one resects itself from the survey spheres, the station's work is split
+into azimuth arcs of equal sweep time, and the simulator runs their captures side by side on one carrier clock.
+Checked end to end on the under-hook machine with 4 rovers: 2 heads `muh_h2` 14.7 min, 3 heads `muh_h3` 13.1 min,
+both 81 % (94.6 % of observable), audit pass, no collisions. That object is not crane-bound, so the real test is
+`b787_g`: 4 rovers + 3 crane scanners (7 sensors, the same count and about the same cost as before), running now.
+
+The simulator now also refuses a scan step finer than the product's finest setting.
+
+### Next
+
+1. `b787_f` true metrics when its evaluation ends; `b787_g` mission time and coverage; then set the fleet in
+   `config/fleet.yaml`, update the BOM and tag `v-baseline`.
+2. Export time at 787 size (68 min before the cuts above) and evaluation time.
+3. A scanner that fits under low objects is the one coverage gap with a hardware cause.
+
 ## Sun 2026-12-13 04:00 (planner fixes from the first benchmark suite; 787 run exporting)
 
 All numbers below come from stored run artifacts under the runs directory (run name in brackets).
