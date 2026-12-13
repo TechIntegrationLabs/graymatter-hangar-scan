@@ -297,3 +297,21 @@ INSERT INTO jobs(id,state,created,seed) VALUES('0123456789abcdef','done',1.0,3);
     JobStore(runs)  # opening twice must not fail on the already-added column
     store.create("fedcba9876543210", 1, None, {}, "fast")
     assert store.get("fedcba9876543210")["quality"] == "fast"
+
+
+def test_runs_allowlist_serves_small_viewer_artifacts(tmp_path):
+    cfg = make_cfg(tmp_path)
+    run = cfg.runs_dir / "demo_run"
+    for rel, body in {
+        "eval/metrics.json": "{}", "eval/coverage_curve.json": "{}", "eval/regions.csv": "region\n",
+        "audit/audit.json": "{}", "controller/export_stats.json": "{}", "controller/object.ply": "ply",
+        "controller/provenance.npz": "x",
+    }.items():
+        (run / rel).parent.mkdir(parents=True, exist_ok=True)
+        (run / rel).write_text(body)
+    with TestClient(create_app(cfg)) as c:
+        for rel in ("eval/metrics.json", "eval/coverage_curve.json", "eval/regions.csv",
+                    "audit/audit.json", "controller/export_stats.json"):
+            assert c.get(f"/runs/demo_run/{rel}").status_code == 200, rel
+        for rel in ("controller/object.ply", "controller/provenance.npz", "eval/../controller/object.ply"):
+            assert c.get(f"/runs/demo_run/{rel}").status_code == 404, rel

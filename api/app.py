@@ -44,7 +44,12 @@ FILES: dict[str, tuple[str, str]] = {
 BUNDLE = ("report.json", "replay.json", "metrics.json", "audit.json", "preview.ply")
 RUN_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 # read-only paths exposed for the viewer's ?run=/runs/<id> mode
-RUNS_ALLOW = {"replay.json", "report.json", "controller/object_preview.ply"}
+RUNS_ALLOW = {
+    "replay.json", "report.json", "controller/object_preview.ply",
+    # small read-only artifacts the viewer's Evidence and Review tabs show
+    "eval/metrics.json", "eval/coverage_curve.json", "eval/regions.csv",
+    "audit/audit.json", "controller/export_stats.json",
+}
 
 
 class _TooLarge(Exception):
