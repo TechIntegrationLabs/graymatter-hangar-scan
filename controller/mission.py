@@ -484,18 +484,19 @@ class Mission:
         return float(max(d[0] / vx, d[1] / vy) + d[2] / vz)
 
     # ------------------------------------------------------------------ NBV candidates
-    def _need(self):
+    def _need(self, unit: str | None = None):
+        kind = 1 if unit is not None and self.kind[unit] == "crane" else 0
         c, nrm, area, frac, valid = self.surfels.arrays()
         done = float(self.cfg["sweep"].get("surfel_done_fraction", 0.85))
         tries = int(self.cfg["sweep"].get("surfel_max_tries", 3))
-        return c, nrm, area, frac, valid, valid & (frac < done) & self.surfels.worth_trying(tries)
+        return c, nrm, area, frac, valid, valid & (frac < done) & self.surfels.worth_trying(tries, kind)
 
     def _occlusion(self):
         return nbv.OcclusionScene(self.map.mesh.vertices, self.map.mesh.faces, self.surfels.occupancy_points(),
                                   self.surfels.voxel)
 
     def rover_candidates(self, unit: str) -> list[nbv.Candidate]:
-        c, nrm, area, frac, valid, need = self._need()
+        c, nrm, area, frac, valid, need = self._need(unit)
         if not need.any():
             return []
         mast = float(self.mount[self.sensor_of[unit]][2, 3])
@@ -541,7 +542,7 @@ class Mission:
         return out
 
     def crane_candidates(self, unit: str) -> list[nbv.Candidate]:
-        c, nrm, area, frac, valid, need = self._need()
+        c, nrm, area, frac, valid, need = self._need(unit)
         sel = need & ((nrm[:, 2] > 0.15) | (c[:, 2] > 3.0))
         if not sel.any():
             return []
@@ -576,13 +577,17 @@ class Mission:
         sw = self.cfg["sweep"]
         kind = self.kind[unit]
         cands = self.rover_candidates(unit) if kind == "rover" else self.crane_candidates(unit)
+        self.emit("plan", unit=unit, need=int(self._need(unit)[5].sum()), candidates=len(cands))
         if not cands:
             return []
         c, nrm, area, frac, valid = self.surfels.arrays()
         remaining = 1.0 - frac
-        for other, q in self.queue.items():  # surfels other units are already heading for
-            if other != unit:
-                for oc in q:
+        # Surfels another unit is about to scan count for less. Only its next view is discounted:
+        # the rest of its queue is a plan that gets rewritten, and discounting all of it left
+        # units (the crane above all) with nothing to do on small objects.
+        for other, q in self.queue.items():
+            if other != unit and self.kind[other] == kind:
+                for oc in q[:1]:
                     remaining[oc.visible] *= (1.0 - np.clip(oc.weights, 0, 1))
         overhead = float(sw.get("station_overhead_s", 45.0))
         if kind == "rover":
@@ -598,7 +603,7 @@ class Mission:
     def station_windows(self, rec: StationRecord, max_inc_deg: float):
         """Capture windows (SENSOR frame) for the under-sampled surfels seen from this station:
         a single azimuth sweep split into runs of constant step (see nbv.sweep_plan)."""
-        c, nrm, area, frac, valid, need = self._need()
+        c, nrm, area, frac, valid, need = self._need(rec.unit)
         finest = self.finest[rec.unit]
         T = np.asarray(rec.T_world_sensor)
         Ti = se3.inv(T)
@@ -619,7 +624,8 @@ class Mission:
         rs = np.linalg.norm(ps, axis=1)
         az = np.arctan2(ps[:, 1], ps[:, 0])
         el = np.arcsin(np.clip(ps[:, 2] / rs, -1, 1))
-        self.surfels.mark_tried(idx)  # a patch that several stations fail to finish is given up on
+        # a patch that several stations of one kind fail to finish is given up on by that kind
+        self.surfels.mark_tried(idx, 1 if self.kind[rec.unit] == "crane" else 0)
         need_step = self.s_target * np.clip(cosi[idx], 0.5, 1) / rs
         pad = np.arctan(0.75 * self.surfels.voxel / rs)
         return nbv.sweep_plan(az, el, rs, need_step, pad, finest)
@@ -715,8 +721,18 @@ class Mission:
             rnd += 1
             self.queue[unit] = self.plan_batch(unit)
             if not self.queue[unit]:
-                self.log(f"[nbv] {unit}: no view left that is worth its time")
-                break
+                # Nothing worth doing with what is known now. While teammates are still measuring,
+                # the model keeps growing, so wait for them and plan again instead of retiring.
+                self.idle.add(unit)
+                busy = [u for u in self.active if u != unit and u not in self.idle]
+                if not busy:
+                    self.log(f"[nbv] {unit}: no view left that is worth its time")
+                    break
+                self.clock[unit] = max(self.clock[unit], min(self.clock[u] for u in busy) + 20.0)
+                rnd -= 1
+                yield
+                continue
+            self.idle.discard(unit)
             self.emit("nbv_round", unit=unit, round=rnd, batch=[list(map(float, b.xyz)) for b in self.queue[unit]])
             while self.queue[unit] and self.clock[unit] < self.budget_s and flat < patience:
                 cand = self.queue[unit].pop(0)
@@ -743,12 +759,15 @@ class Mission:
     def run(self):
         self.hello()
         procs = {u.unit_id: self.proc(u.unit_id) for u in self.fleet.units if u.sensor_ids}
+        self.active, self.idle = set(procs), set()
         while procs:
             unit = min(procs, key=lambda k: self.clock[k])
             try:
                 next(procs[unit])
             except StopIteration:
                 del procs[unit]
+                self.active.discard(unit)
+                self.idle.discard(unit)
         self.finish()
 
     def finish(self):

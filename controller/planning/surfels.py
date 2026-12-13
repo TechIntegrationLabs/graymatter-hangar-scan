@@ -77,7 +77,9 @@ class SurfelModel:
         self.bits = np.zeros((0, self.grid, self.grid), np.uint8)
         self.n_good = np.zeros(0, np.int64)
         self.n_patch = np.zeros(0, np.int64)
-        self.tries = np.zeros(0, np.int16)  # times a station aimed at this surfel without finishing it
+        # times a station aimed at this surfel without finishing it, per carrier kind (rover, crane):
+        # a patch the rovers cannot finish from the floor may still be easy from above
+        self.tries = np.zeros((0, 2), np.int16)
         self._dirty: set[int] = set()
         self._cache = None
 
@@ -198,11 +200,11 @@ class SurfelModel:
         self._cache = (c, normals, area, np.minimum(frac, 1.0), valid)
         return self._cache
 
-    def mark_tried(self, ids: np.ndarray) -> None:
-        self.tries[np.asarray(ids, np.int64)] += 1
+    def mark_tried(self, ids: np.ndarray, kind: int = 0) -> None:
+        self.tries[np.asarray(ids, np.int64), kind] += 1
 
-    def worth_trying(self, max_tries: int = 3) -> np.ndarray:
-        return self.tries[: self.n] < max_tries
+    def worth_trying(self, max_tries: int = 3, kind: int = 0) -> np.ndarray:
+        return self.tries[: self.n, kind] < max_tries
 
     def estimated_coverage(self) -> dict:
         c, nrm, area, frac, valid = self.arrays()
