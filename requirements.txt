@@ -1,0 +1,17 @@
+# Runtime (pinned to the versions the benchmarks were produced with)
+numpy==2.5.5
+scipy==1.18.1
+trimesh==5.2.5
+open3d==0.20.0
+python-fcl==0.7.0.11
+pyzmq==27.3.0
+msgpack==1.2.4
+pyyaml==6.0.4
+ruckig==0.19.4
+plyfile==1.1.5
+rtree==1.4.1
+small-gicp==1.0.1
+fastapi==0.168.0
+uvicorn==0.56.0
+python-multipart==0.0.34
+reportlab==5.1.3

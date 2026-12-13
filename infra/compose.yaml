@@ -1,0 +1,21 @@
+# Process isolation demo: the controller container never receives the object file.
+# sim sees /objects read-only; the controller sees only the image (hangar map) and its output dir.
+#   OBJECT=part.stl RUN=demo docker compose -f infra/compose.yaml up --build
+services:
+  sim:
+    build: { context: .., dockerfile: infra/Dockerfile }
+    entrypoint: ["python", "-m", "sim.server", "--object", "/objects/${OBJECT:-object.stl}",
+                 "--run", "/runs/${RUN:-compose}/sim", "--endpoint", "tcp://0.0.0.0:5555", "--seed", "${SEED:-0}"]
+    volumes: ["../objects:/objects:ro", "../runs:/runs"]
+    networks: [scan]
+  controller:
+    build: { context: .., dockerfile: infra/Dockerfile }
+    entrypoint: ["python", "-m", "controller.main", "--endpoint", "tcp://sim:5555",
+                 "--out", "/runs/${RUN:-compose}/controller"]
+    volumes: ["../runs:/runs"]          # deliberately no /objects mount
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [scan]
+    depends_on: [sim]
+networks:
+  scan: { internal: true }             # no internet; the controller can reach only the sim
