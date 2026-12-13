@@ -24,6 +24,16 @@
   table { width:100%; border-collapse:collapse; font-size:.9rem; } td { padding:4px 0; border-bottom:1px solid var(--line); } td:last-child { text-align:right; }
   .err { color:var(--bad); } .hide { display:none; }
   .scroll { overflow-x:auto; }
+  fieldset.quality { border:0; margin:14px 0 0; padding:0; min-width:0; }
+  fieldset.quality legend { color:var(--mut); font-size:.9rem; padding:0; margin-bottom:6px; }
+  .opts { display:grid; grid-template-columns:1fr; gap:10px; }
+  @media (min-width:600px) { .opts { grid-template-columns:1fr 1fr; } }
+  .opt { display:flex; gap:10px; align-items:flex-start; min-height:44px; padding:10px 12px; margin:0; background:var(--bg); border:1px solid var(--line); border-radius:8px; cursor:pointer; color:var(--txt); font-size:1rem; }
+  .opt input { flex:none; width:22px; height:22px; margin:2px 0 0; accent-color:var(--cy); }
+  .opt b { display:block; font-weight:600; }
+  .opt small { display:block; color:var(--mut); font-size:.85rem; line-height:1.35; margin-top:2px; }
+  .opt:has(input:checked) { border-color:var(--cy); box-shadow:0 0 0 1px var(--cy) inset; }
+  .opt:has(input:focus-visible) { outline:2px solid var(--bl); outline-offset:2px; }
 </style>
 </head>
 <body>
@@ -38,6 +48,13 @@
     <input id="seed" name="seed" type="number" min="0" value="0" inputmode="numeric">
     <label for="email">Email (optional, stored with the job only; nothing is sent)</label>
     <input id="email" name="email" type="email" autocomplete="email">
+    <fieldset class="quality">
+      <legend>Scan quality</legend>
+      <div class="opts">
+        <label class="opt" for="q-full"><input id="q-full" type="radio" name="quality" value="full" checked><span><b>Full scan (3 mm)</b><small>The complete pipeline. A large object can take an hour or more.</small></span></label>
+        <label class="opt" for="q-fast"><input id="q-fast" type="radio" name="quality" value="fast"><span><b>Fast preview</b><small>Coarser sampling for a quick look. Not a 3 mm scan, so coverage at 3 mm will be lower.</small></span></label>
+      </div>
+    </fieldset>
     <div class="row"><button id="go" type="submit">Start scan</button></div>
     <p id="ferr" class="err hide"></p>
   </form>
@@ -80,7 +97,7 @@ async function poll() {
   const p = j.progress || {};
   let txt = j.state === "queued" ? "Queued, position " + fmt(j.queue_position) + "." : (j.state === "running" ? "Running" + (p.round ? ", planning round " + p.round + (p.rounds_total ? " of " + p.rounds_total : "") : "") + "." : (j.error || "Finished."));
   $("prog").textContent = txt;
-  const v = j.validation || {}, rows = [["Triangles", v.triangles], ["Surface area (m2)", v.area_m2], ["Size (m)", v.bbox_size && v.bbox_size.join(" x ")], ["Run time (s)", j.timings && j.timings.run_s]];
+  const v = j.validation || {}, rows = [["Quality", j.quality === "fast" ? "Fast preview" : j.quality === "full" ? "Full scan (3 mm)" : null], ["Triangles", v.triangles], ["Surface area (m2)", v.area_m2], ["Size (m)", v.bbox_size && v.bbox_size.join(" x ")], ["Run time (s)", j.timings && j.timings.run_s]];
   const rep = j.report;
   if (rep) { rows.push(["Mission time (s)", rep.mission_time_s], ["Wall clock (s)", rep.wall_clock_s], ["Collisions", rep.collisions && rep.collisions.count], ["Audit passed", rep.audit_pass]); }
   $("facts").innerHTML = rows.map(r => "<tr><td>" + r[0] + "</td><td>" + fmt(r[1]) + "</td></tr>").join("");

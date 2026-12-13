@@ -23,7 +23,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from api.jobs import JOB_ID_RE, REPO_ROOT, Config, JobStore, Worker
+from api.jobs import JOB_ID_RE, QUALITIES, REPO_ROOT, Config, JobStore, Worker
 from api.validate import ValidationError, validate_stl
 
 API_VERSION = "1.0"
@@ -173,6 +173,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         file: UploadFile = File(...),  # noqa: B008
         seed: int = Form(0),  # noqa: B008
         email: str | None = Form(None),  # noqa: B008
+        quality: str = Form("full"),  # noqa: B008
     ):
         wait = limiter.check(client_key(request))
         if wait is not None:
@@ -183,6 +184,9 @@ def create_app(cfg: Config | None = None) -> FastAPI:
             raise HTTPException(422, "The email address looks invalid.")
         if not 0 <= seed < 2**31:
             raise HTTPException(422, "seed must be an integer in [0, 2^31).")
+        quality = (quality or "full").strip().lower()
+        if quality not in QUALITIES:
+            raise HTTPException(422, "quality must be 'full' (3 mm scan) or 'fast' (coarse preview).")
         job_id = secrets.token_hex(8)
         run_dir = store().run_dir(job_id)
         (run_dir / "input").mkdir(parents=True)
@@ -206,7 +210,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         finally:
             await file.close()
         info["bytes"] = total
-        store().create(job_id, seed, email, info)
+        store().create(job_id, seed, email, info, quality)
         return {"job_id": job_id, "url": f"/?job={job_id}"}
 
     @app.get("/api/jobs")
@@ -221,7 +225,8 @@ def create_app(cfg: Config | None = None) -> FastAPI:
         end = j["finished"] or now
         out = {
             "job_id": j["id"], "state": j["state"], "queue_position": store().queue_position(job_id),
-            "seed": j["seed"], "validation": j["validation"], "error": j["error"], "exit_code": j["exit_code"],
+            "seed": j["seed"], "quality": j.get("quality") or "full",
+            "validation": j["validation"], "error": j["error"], "exit_code": j["exit_code"],
             "timings": {
                 "created": j["created"], "started": j["started"], "finished": j["finished"],
                 "queued_s": round((j["started"] or now) - j["created"], 2),

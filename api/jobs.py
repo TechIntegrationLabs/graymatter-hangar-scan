@@ -40,10 +40,12 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY, state TEXT NOT NULL, created REAL NOT NULL, started REAL, finished REAL,
   seed INTEGER NOT NULL DEFAULT 0, email TEXT, progress TEXT, error TEXT, validation TEXT,
-  exit_code INTEGER, attempts INTEGER NOT NULL DEFAULT 0
+  exit_code INTEGER, attempts INTEGER NOT NULL DEFAULT 0, quality TEXT NOT NULL DEFAULT 'full'
 );
 CREATE INDEX IF NOT EXISTS jobs_state_created ON jobs(state, created);
 """
+
+QUALITIES = ("full", "fast")
 
 
 @dataclass
@@ -108,6 +110,10 @@ class JobStore:
         with self._conn() as c:
             c.execute("PRAGMA journal_mode=WAL")
             c.executescript(SCHEMA)
+            # Databases created before the quality option lack the column; add it once, default 'full'.
+            cols = {r["name"] for r in c.execute("PRAGMA table_info(jobs)")}
+            if "quality" not in cols:
+                c.execute("ALTER TABLE jobs ADD COLUMN quality TEXT NOT NULL DEFAULT 'full'")
 
     def _conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.db_path, timeout=30)
@@ -129,10 +135,10 @@ class JobStore:
             raise ValueError("bad job id")
         return self.runs_dir / job_id
 
-    def create(self, job_id: str, seed: int, email: str | None, validation: dict) -> None:
+    def create(self, job_id: str, seed: int, email: str | None, validation: dict, quality: str = "full") -> None:
         self._exec(
-            "INSERT INTO jobs(id,state,created,seed,email,progress,validation) VALUES(?,?,?,?,?,?,?)",
-            (job_id, "queued", time.time(), seed, email, "queued", json.dumps(validation)),
+            "INSERT INTO jobs(id,state,created,seed,email,progress,validation,quality) VALUES(?,?,?,?,?,?,?,?)",
+            (job_id, "queued", time.time(), seed, email, "queued", json.dumps(validation), quality),
         )
 
     def get(self, job_id: str) -> dict | None:
@@ -263,7 +269,7 @@ class Worker:
             except Exception as e:  # noqa: BLE001
                 self.store.finish(job["id"], "failed", f"worker error: {type(e).__name__}: {e}", None)
 
-    def command(self, job_id: str, seed: int) -> list[str]:
+    def command(self, job_id: str, seed: int, quality: str = "full") -> list[str]:
         d = self.store.run_dir(job_id)
         cmd = [
             sys.executable,
@@ -274,6 +280,8 @@ class Worker:
             str(d),
             "--seed",
             str(seed),
+            "--quality",
+            quality if quality in QUALITIES else "full",
         ]
         if self.cfg.sim_module:
             cmd += ["--sim-module", self.cfg.sim_module]
@@ -297,7 +305,8 @@ class Worker:
             flags["start_new_session"] = True
         with open(d / "runner.log", "ab") as log:
             proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-                self.command(jid, job["seed"]), cwd=REPO_ROOT, env=self._env(), stdin=subprocess.DEVNULL,
+                self.command(jid, job["seed"], job.get("quality") or "full"),
+                cwd=REPO_ROOT, env=self._env(), stdin=subprocess.DEVNULL,
                 stdout=log, stderr=subprocess.STDOUT, **flags,
             )  # fmt: skip
             with self._plock:

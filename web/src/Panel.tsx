@@ -30,8 +30,15 @@ function sensorList(s: unknown): string[] | null {
 }
 
 function unitTimes(r: Report | null): Record<string, number> | null {
-  const v: Any = r?.coverage_estimated?.values?.unit_time_s ?? r?.unit_time_s;
+  const v: Any = r?.unit_time_s ?? r?.coverage_estimated?.values?.unit_time_s;
   return v && typeof v === "object" ? (v as Record<string, number>) : null;
+}
+
+function qualityLabel(r: Report | null): string | null {
+  const q = r?.quality_profile;
+  if (q === "full") return "Full scan (3 mm)";
+  if (q === "fast") return "Fast preview";
+  return null;
 }
 
 function Row({ k, v, tone }: { k: string; v: string; tone?: "ok" | "bad" | "dim" }) {
@@ -106,6 +113,7 @@ export default function Panel({ run, report }: { run: Run; report: Report | null
         <Section title="Run summary">
           <Row k="Run" v={report?.run_id ?? run.name ?? "n/a"} />
           <Row k="Object" v={report?.object ?? "n/a"} />
+          {qualityLabel(report) && <Row k="Quality" v={qualityLabel(report)!} />}
           <Row k="Mission time (simulated)" v={dur(report?.mission_time_s ?? run.duration)} />
           <Row k="Wall-clock time (real)" v={dur(report?.wall_clock_s)} />
           <Row k="Units" v={String(run.units.length)} />
@@ -162,6 +170,9 @@ export default function Panel({ run, report }: { run: Run; report: Report | null
             <Row k="True coverage @ 100 mm" v={pct(cov?.["100mm"], 2)} />
             <Row k="RMS 3 to 100 mm" v={mm(acc?.rms_3_100mm_mm)} />
             <Row k="RMS 0 to 100 mm" v={mm(acc?.rms_0_100mm_mm)} />
+            {report?.quality_profile === "fast" && (
+              <div className="note" role="note">Fast preview: this run was not sampled for 3 mm coverage.</div>
+            )}
           </div>
           {warnings.length > 0 && (
             <ul className="warns">
