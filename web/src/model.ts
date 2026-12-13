@@ -515,3 +515,6 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     notes,
   };
 }
+
+/** Overhead crane spreader beam: scanner heads every 3 m along the carrier's local Y, centred on the hook. */
+export const CRANE_HEAD_SPACING = 3.0;

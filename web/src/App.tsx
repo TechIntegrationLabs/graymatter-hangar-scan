@@ -99,6 +99,7 @@ function FleetLegend({ run }: { run: Run }) {
           <i className={`fl-sw ${u.kind}`} style={{ background: u.color }} />
           <span className="fl-id">{u.id}</span>
           <span className="fl-prod">{shortProduct(u.product) || u.kind}</span>
+          {u.kind === "crane" && u.sensors.length > 1 && <span className="fl-n">{u.sensors.length} scanners</span>}
         </button>
       ))}
     </div>

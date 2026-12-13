@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ASSET_BASE, type LeicaModel, type RangerModel } from "./assets";
-import { sampleTrack, type CaptureEv, type Run, type Sample, type UnitInfo } from "./model";
+import { CRANE_HEAD_SPACING, sampleTrack, type CaptureEv, type Run, type Sample, type UnitInfo } from "./model";
 import { clock, useStore } from "./store";
 
 const wrapPi = (a: number) => {
@@ -157,9 +157,14 @@ const HOOK_ABOVE_SCANNER = 0.9;
 export function CraneModel({ unit, run, leica }: { unit: UnitInfo; run: Run; leica: LeicaModel }) {
   const refs = useRef<{
     bridge: THREE.Group | null; trolley: THREE.Group | null; cable: THREE.Mesh | null; hook: THREE.Group | null;
-    plumb: THREE.Mesh | null; head: THREE.Group | null; upper: THREE.Group | null; mirror: THREE.Group | null; ring: THREE.Mesh | null;
-  }>({ bridge: null, trolley: null, cable: null, hook: null, plumb: null, head: null, upper: null, mirror: null, ring: null });
-  const spin = useRef(0);
+    plumb: THREE.Mesh | null; spreader: THREE.Group | null; ring: THREE.Mesh | null;
+    heads: (THREE.Group | null)[]; uppers: (THREE.Group | null)[]; mirrors: (THREE.Group | null)[];
+  }>({ bridge: null, trolley: null, cable: null, hook: null, plumb: null, spreader: null, ring: null, heads: [], uppers: [], mirrors: [] });
+  // one scanner head per sensor id (a single id keeps the original single-head model)
+  const nHeads = Math.max(unit.sensors.length, 1);
+  const multi = nHeads > 1;
+  const headY = useMemo(() => Array.from({ length: nHeads }, (_, i) => (i - (nHeads - 1) / 2) * CRANE_HEAD_SPACING), [nHeads]);
+  const spin = useRef<number[]>([]);
   const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
   const track = run.tracks[unit.id];
   const caps = useMemo(() => run.captures.filter((c) => c.unit === unit.id), [run, unit.id]);
@@ -174,7 +179,7 @@ export function CraneModel({ unit, run, leica }: { unit: UnitInfo; run: Run; lei
 
   useFrame(({ camera }) => {
     const r = refs.current;
-    if (!track || !r.head) return;
+    if (!track || !r.heads[0]) return;
     const t = clock.t;
     sampleTrack(track, t, tmp);
     const { x, y, z } = tmp;
@@ -189,19 +194,32 @@ export function CraneModel({ unit, run, leica }: { unit: UnitInfo; run: Run; lei
       r.cable.position.set(x, y, hookTop + len / 2);
     }
     // inverted scanner: sensor frame = world rotated by pi about X, then the unit yaw about Z
-    r.head.position.set(x, y, z + MOUNT_ABOVE_OPTICAL);
-    r.head.rotation.set(Math.PI, 0, tmp.yaw, "ZYX");
+    const cy = Math.cos(tmp.yaw), sy = Math.sin(tmp.yaw);
+    if (r.spreader) r.spreader.rotation.z = tmp.yaw;
+    for (let i = 0; i < nHeads; i++) {
+      const h = r.heads[i];
+      if (!h) continue;
+      const off = headY[i];
+      h.position.set(x - sy * off, y + cy * off, z + MOUNT_ABOVE_OPTICAL);
+      h.rotation.set(Math.PI, 0, tmp.yaw, "ZYX");
+    }
     if (r.plumb) {
       r.plumb.scale.y = Math.max(z, 0.01);
       r.plumb.position.set(x, y, z / 2);
     }
-    let active: CaptureEv | null = null;
-    for (const c of caps) if (t >= c.t0 && t <= c.t1) { active = c; break; }
-    if (r.upper) {
-      if (active) spin.current = ((t - active.t0) / 3.0) * Math.PI * 2;
-      r.upper.rotation.z = spin.current;
+    for (let i = 0; i < nHeads; i++) {
+      // the capturing head spins; a capture whose sensor id matches no head spins every head
+      let active: CaptureEv | null = null;
+      for (const c of caps) {
+        if (t >= c.t0 && t <= c.t1 && (!multi || c.sensor === unit.sensors[i] || !unit.sensors.includes(c.sensor))) { active = c; break; }
+      }
+      const up = r.uppers[i], mi = r.mirrors[i];
+      if (up) {
+        if (active) spin.current[i] = ((t - active.t0) / 3.0) * Math.PI * 2;
+        up.rotation.z = spin.current[i] ?? 0;
+      }
+      if (mi) mi.rotation.y = active ? t * 60 : t * 0.5;
     }
-    if (r.mirror) r.mirror.rotation.y = active ? t * 60 : t * 0.5;
     if (r.ring) {
       const d = camera.position.distanceTo(r.ring.position.set(x, y, 0.04));
       const k = Math.min(Math.max(d / 18, 1), 6);
@@ -249,22 +267,42 @@ export function CraneModel({ unit, run, leica }: { unit: UnitInfo; run: Run; lei
         <mesh position={[0, 0, 0.2]} material={mat}>
           <boxGeometry args={[0.5, 0.4, 0.4]} />
         </mesh>
-        {/* bracket from the hook block down to the scanner mount plane */}
-        <mesh position={[0, 0, -(HOOK_ABOVE_SCANNER - MOUNT_ABOVE_OPTICAL) / 2]} rotation={[Math.PI / 2, 0, 0]} material={steel}>
-          <cylinderGeometry args={[0.03, 0.03, HOOK_ABOVE_SCANNER - MOUNT_ABOVE_OPTICAL, 8]} />
-        </mesh>
+        {!multi && (
+          /* bracket from the hook block down to the scanner mount plane */
+          <mesh position={[0, 0, -(HOOK_ABOVE_SCANNER - MOUNT_ABOVE_OPTICAL) / 2]} rotation={[Math.PI / 2, 0, 0]} material={steel}>
+            <cylinderGeometry args={[0.03, 0.03, HOOK_ABOVE_SCANNER - MOUNT_ABOVE_OPTICAL, 8]} />
+          </mesh>
+        )}
+        {multi && (
+          /* spreader beam under the hook block (turns with the carrier yaw), one drop rod per head */
+          <group ref={(g) => void (refs.current.spreader = g)}>
+            <mesh position={[0, 0, -0.1]} material={steel}>
+              <boxGeometry args={[0.22, (nHeads - 1) * CRANE_HEAD_SPACING + 0.8, 0.16]} />
+            </mesh>
+            {headY.map((hy, i) => {
+              const rod = HOOK_ABOVE_SCANNER - MOUNT_ABOVE_OPTICAL - 0.18;
+              return (
+                <mesh key={i} position={[0, hy, -0.18 - rod / 2]} rotation={[Math.PI / 2, 0, 0]} material={steel}>
+                  <cylinderGeometry args={[0.03, 0.03, rod, 8]} />
+                </mesh>
+              );
+            })}
+          </group>
+        )}
       </group>
 
       {/* RTC700 hanging upside down at the unit pose (optical centre) */}
-      <group ref={(g) => void (refs.current.head = g)}>
-        <mesh geometry={lBase} material={MAT.leicaBase} />
-        <group ref={(g) => void (refs.current.upper = g)}>
-          <mesh geometry={lUpper} material={MAT.leica} />
-          <group position={mirrorOrigin} ref={(g) => void (refs.current.mirror = g)}>
-            <mesh geometry={lMirror} material={MAT.mirror} position={[0, 0, -mirrorOrigin[2]]} />
+      {headY.map((_, i) => (
+        <group key={i} ref={(g) => void (refs.current.heads[i] = g)}>
+          <mesh geometry={lBase} material={MAT.leicaBase} />
+          <group ref={(g) => void (refs.current.uppers[i] = g)}>
+            <mesh geometry={lUpper} material={MAT.leica} />
+            <group position={mirrorOrigin} ref={(g) => void (refs.current.mirrors[i] = g)}>
+              <mesh geometry={lMirror} material={MAT.mirror} position={[0, 0, -mirrorOrigin[2]]} />
+            </group>
           </group>
         </group>
-      </group>
+      ))}
     </group>
   );
 }
