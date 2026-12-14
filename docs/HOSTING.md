@@ -3,20 +3,33 @@
 ## Live now (Sun 2026-12-13, approved by Will)
 
 - **Public link:** https://hangar-scan-eight.vercel.app (Vercel project `hangar-scan`, team `til-abs`).
-  It serves the built viewer with the sample replay and, once merged, the design rationale page.
+  It serves the built viewer, the finished runs bundled under `featured/`, and the design
+  rationale page.
 - **Scan backend:** the FastAPI app on the workstation (port 8011), reached through a Cloudflare
   quick tunnel. `/upload` and `/api/*` on the Vercel link redirect to it, and `/runs/*` is proxied
   so replay files load on the Vercel address.
-- **Rebuild and redeploy:**
-  `python -m tools.hosting.build_site --backend <backend URL>` then, in `out/site`,
-  `vercel deploy --prod --yes --scope til-abs`.
+- **Watchdog:** `python -m tools.hosting.keepalive` runs as the Windows scheduled task
+  `HangarScanKeepalive` (at logon and every 10 minutes; a named mutex keeps it to one instance).
+  Every minute it checks the API and the public address. If the API stops answering it starts it
+  again. If the tunnel address stops answering it starts a new tunnel, rebuilds the static site
+  with the new address and redeploys it, so the public link keeps working without anyone at the
+  keyboard. It also asks Windows not to sleep. Log: `out/keepalive.log`. State:
+  `out/keepalive_state.json` (current address and the list of bundled runs).
+- **Change what is bundled, or publish a new viewer build:**
+  `cd web && npm run build && cd ..`, then
+  `python -m tools.hosting.keepalive --deploy --featured run_a,run_b --runs-dir <runs dir>`.
+- **Remove after judging:** `schtasks /delete /tn HangarScanKeepalive /f`.
 - **Limits to know about:**
-  - A quick tunnel gets a new random address each time it restarts. After a restart, rebuild with
-    the new address and redeploy (one minute). A fixed address needs either Tailscale Funnel
-    (one click by Will: https://login.tailscale.com/f/funnel?node=nYKLTb1d5m11CNTRL) or a small
-    cloud VM (option B below).
-  - The workstation must stay on for the 120 hours of judging.
+  - The workstation must stay on and logged in for the 120 hours of judging. A reboot (for
+    example a Windows update) stops the backend until someone logs in again; the bundled runs on
+    the Vercel link keep working either way.
+  - One job at a time on four cores from 2014. A small part takes a few minutes. The 787 took
+    between 3.4 and 5.6 hours of wall clock in our own runs, depending on what else the machine
+    was doing. The upload page says so.
   - Multi-GB downloads go over the home uplink.
+  - A fixed backend address needs either Tailscale Funnel
+    (one click by Will: https://login.tailscale.com/f/funnel?node=nYKLTb1d5m11CNTRL) or a small
+    cloud VM (option B below). The watchdog makes the changing address workable, not elegant.
 - **Code:** https://github.com/TechIntegrationLabs/graymatter-hangar-scan (private; judges need
   to be invited or the repository made public at submission).
 
@@ -43,9 +56,9 @@ Measured on the workstation (4 cores from 2014, no usable GPU). Box: commit e495
 - One job at a time. The API already queues uploads (SQLite) and runs them in the background;
   the page shows progress, then the replay, the report and the download.
 
-A 3 mm scan of an aircraft is hundreds of millions of points. That is a property of the 3 mm
-coverage rule, not of this implementation: 2,100 m2 at one point per 2.2 mm is about 250 million
-points. The hosted link therefore offers two quality settings and says so on the page:
+A 3 mm scan of an aircraft is a very large point cloud. That is a property of the 3 mm
+coverage rule, not of this implementation: the 787 run `b787_k` exports 176 million points at a
+minimum spacing of 2.6 mm. The hosted link therefore offers two quality settings and says so on the page:
 
 - **Full (3 mm)**: the same pipeline the judges run locally. Default for objects under 200 m2.
 - **Fast preview**: coarser sampling, minutes instead of an hour for an aircraft. Clearly labelled
@@ -68,5 +81,7 @@ price of a lunch, and A costs nothing to keep ready in case the VM has a problem
 - `infra/Dockerfile` builds the viewer and the Python runtime in one image.
 - `docker run -p 8000:8000 -v /data/runs:/runs --entrypoint python hangar-scan -m uvicorn api.app:app --host 0.0.0.0 --port 8000`
 - `.dockerignore` keeps `private/`, local runs and the virtual environment out of the image.
-- Not yet tested here: the Docker build itself (Docker Desktop was not running, and C: is nearly
-  full).
+- The image is built and exercised on Linux by the GitHub Actions workflow
+  `.github/workflows/linux.yml` on every push: build, one scan in the container, the result check,
+  and a start of the upload service. It has not been built on the development workstation
+  (Docker Desktop was not running, and C: is nearly full).

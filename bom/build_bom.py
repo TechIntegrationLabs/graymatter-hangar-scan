@@ -195,7 +195,13 @@ def read_run(runs_dir: Path, run_id: str) -> dict:
     rovers = sum(1 for s in sensors_used if "(rover_" in s)
     crane = sum(1 for s in sensors_used if "(crane_" in s)
     catwalk = sum(1 for s in sensors_used if "(fixed_" in s)
+    curve = []
+    cp = rdir / "eval" / "coverage_curve.json"
+    if cp.exists():
+        curve = json.loads(cp.read_text(encoding="utf-8")).get("rows") or []
     return {
+        "curve": curve,
+        "crane_scanners": crane,
         "run_id": rep.get("run_id", run_id),
         "object": rep.get("object", "unknown"),
         "rovers": rovers,
@@ -214,6 +220,48 @@ def read_run(runs_dir: Path, run_id: str) -> dict:
         "collisions": (rep.get("collisions") or {}).get("count"),
         "est_cov": est,
     }
+
+
+def fleet_total(crane_heads: int, items_path: Path = ITEMS_PATH, root: Path = ROOT) -> float:
+    """Point total of the configured fleet with a different number of scanners under the crane hook."""
+    fleet = load_fleet(root)
+    rovers, crane = int(fleet.get("rovers", 0)), int(fleet.get("crane", 0))
+    names = {"rovers": rovers, "crane": crane, "spheres": count_spheres(root), "crane_heads": crane * crane_heads,
+             "catwalk": int(fleet.get("catwalk", 0) or 0)}
+    raw = yaml.safe_load(items_path.read_text(encoding="utf-8"))["items"]
+    return float(sum(eval_qty(r["qty"], names) * float(r["unit_price"]) for r in raw))
+
+
+CRANE_NOTE_UNMEASURED = (
+    "The third is carried for aircraft-size objects, where the crane works for most of the mission. That choice "
+    "rests on the log of the 787 run, not on a paired test, and dropping to two scanners is the first cost "
+    "reduction we would try.")
+
+
+def crane_pair_note(pair: list[dict] | None) -> str:
+    """One paragraph comparing two runs of the same object that differ only in scanners under the hook."""
+    if not pair or len(pair) != 2 or any(r.get("cov3") is None or not r.get("mission_time_s") for r in pair):
+        return CRANE_NOTE_UNMEASURED
+    a, b = sorted(pair, key=lambda r: r["crane_scanners"])
+    na, nb = int(a["crane_scanners"]), int(b["crane_scanners"])
+    if na == nb:
+        return CRANE_NOTE_UNMEASURED
+    ta, tb = float(a["mission_time_s"]) / 60.0, float(b["mission_time_s"]) / 60.0
+    dc = 100.0 * (float(b["cov3"]) - float(a["cov3"]))
+    dt = ta - tb
+    obj = Path(str(a.get("object") or "the object").replace("\\", "/")).name
+    text = (f"On {obj} the same fleet was run with {na} and with {nb} scanners under the hook, same seed and code: "
+            f"with {na} it reaches {fmt_pct(a['cov3'])} within 3 mm in {ta:.1f} min of mission time, with {nb} it "
+            f"reaches {fmt_pct(b['cov3'])} in {tb:.1f} min. The difference in hardware is "
+            f"{money(fleet_total(nb) - fleet_total(na))}. ")
+    if dc >= 0.5 or dt >= 0.05 * ta:
+        text += f"That is the case for carrying {nb} on aircraft-size objects."
+    elif dc <= -0.5 or dt <= -0.05 * ta:
+        text += "The smaller cluster is the better buy on this object and is the first change we would make."
+    else:
+        text += ("The two are within run-to-run noise on this object, so the smaller cluster is the first cost "
+                 "reduction we would make.")
+    return text
 
 
 def fmt_pct(x) -> str:
@@ -240,10 +288,31 @@ def fmt_fleet(r: dict) -> str:
     if r["rovers"]:
         parts.append(f"{r['rovers']} rover" + ("s" if r["rovers"] != 1 else ""))
     if r["crane"]:
-        parts.append("crane")
+        parts.append(f"crane with {r['crane']} scanner" + ("s" if r["crane"] != 1 else ""))
     if r.get("catwalk"):
         parts.append(f"{r['catwalk']} catwalk")
     return " + ".join(parts) or "n/a"
+
+
+RATIONALE_ORDER = ["V1", "H2", "H1", "V4", "V3", "V7", "V0"]
+
+
+def _curve_marks(rows: list[dict], minutes=(20, 30, 45, 60, 90)) -> str:
+    """Coverage within 3 mm and within 100 mm at a few fixed mission times and at the end,
+    from eval/coverage_curve.json rows."""
+    if not rows:
+        return ""
+
+    def one(r: dict, label: str) -> str:
+        return f"{fmt_pct(r['coverage_3mm'])} and {fmt_pct(r.get('coverage_100mm'))} at {label}"
+
+    out = []
+    for m in minutes:
+        near = min(rows, key=lambda r: abs(float(r["t_min"]) - m))
+        if abs(float(near["t_min"]) - m) <= 1.0 and near is not rows[-1]:
+            out.append(one(near, f"{m} min"))
+    out.append(one(rows[-1], f"{float(rows[-1]['t_min']):.0f} min"))
+    return ", ".join(out)
 
 
 # ---------------------------------------------------------------------------- PDF
@@ -299,9 +368,11 @@ def host(url: str) -> str:
 
 
 class Builder:
-    def __init__(self, ctx: Context, runs: list[dict], date: dt.date | None = None) -> None:
+    def __init__(self, ctx: Context, runs: list[dict], date: dt.date | None = None,
+                 pair: list[dict] | None = None) -> None:
         self.ctx = ctx
         self.runs = runs
+        self.pair = pair
         self.date = date or dt.date.today()
         self.st = styles()
         self.log = TextLog()
@@ -362,10 +433,12 @@ class Builder:
                 names[i.make_model] = names.get(i.make_model, 0) + i.qty * i.sensors
         sens = ", ".join(f"{n} x {m}" for m, n in names.items())
         fixed = (f"{c.catwalk} fixed scanners on posts on the existing catwalks, and " if c.catwalk else "and ")
+        heads = c.crane * int(load_fleet().get("crane_heads", 1) or 1)
         return self.P(
-            f"<b>Fleet.</b> {c.rovers} AgileX Ranger Mini 3.0 rovers, each carrying one scanner on a fixed mast, "
-            f"{fixed}"
-            f"{c.crane} scanner hung from the existing hangar crane (the crane is existing infrastructure; only an "
+            f"<b>Fleet.</b> {c.rovers} AgileX Ranger Mini 3.0 rovers, each carrying one scanner (a 1.6 m mast on "
+            f"every other rover, a 0.65 m low mount on the rest), {fixed}"
+            f"{heads} scanner{'s' if heads != 1 else ''} hung under the hook of the existing hangar crane "
+            f"(the crane is existing infrastructure; only an "
             f"automation and anti-sway retrofit is priced). Perception sensors counted against the limit of "
             f"{SENSOR_LIMIT}: {sensor_count(c.items)} ({xml_escape(sens)}). The {c.spheres} passive survey spheres "
             "are not sensors and are listed as targets."
@@ -469,18 +542,76 @@ class Builder:
         out = [self.P(
             "True coverage and RMS are evaluated against ground truth after the run, by the evaluator, which the "
             "controller never sees. The estimated coverage column is the controller's own figure, computed from "
-            "its measurements during the run, and is not ground truth. Times are simulated mission time and the "
-            "wall-clock time this simulation needed.")]
+            "its measurements during the run, and is not ground truth. It is a share of the surface the controller "
+            "has seen, so it runs high on an object with surfaces no scanner could reach. Times are simulated "
+            "mission time and the wall-clock time this simulation needed.")]
         for r in self.runs:
             if r["cov3_obs"] is not None:
                 bp = self.P(
                     f"{xml_escape(str(r['object']))} (run {xml_escape(str(r['run_id']))}): "
                     f"{fmt_pct(r['observable_fraction'])} of the surface can be seen by any sensor; true coverage at "
                     f"3 mm over that observable part is {fmt_pct(r['cov3_obs'])}. "
-                    f"Output cloud: {fmt_int(r['points'])} points.", "bullet")
+                    + (f"{fmt_pct(1.0 - float(r['cov100']))} of the surface has no output point within 100 mm, "
+                       "which is surface no scanner reached. " if r.get("cov100") is not None else "")
+                    + f"Output cloud: {fmt_int(r['points'])} points.", "bullet")
                 bp.bulletText = "\u2022"
                 out.append(bp)
+            marks = _curve_marks(r.get("curve") or [])
+            if marks:
+                cp = self.P(
+                    f"{xml_escape(str(r['object']))}, true coverage within 3 mm and within 100 mm against "
+                    f"simulated mission time (the points measured by each time, evaluated after the run): "
+                    f"{marks}.", "bullet")
+                cp.bulletText = "\u2022"
+                out.append(cp)
         return out
+
+    def rationale_table(self) -> list:
+        """Measured design comparison, read from docs/rationale/results.json (built from stored runs)."""
+        path = ROOT / "docs" / "rationale" / "results.json"
+        if not path.exists():
+            return [self.P("The measured comparison is in docs/rationale/README.md in the repository.")]
+        variants = json.loads(path.read_text(encoding="utf-8")).get("variants") or {}
+        order = [v for v in RATIONALE_ORDER if v in variants] + sorted(set(variants) - set(RATIONALE_ORDER))
+        objects = [o for o in ("box", "vehicle", "machine")
+                   if any(o in (variants[v].get("results") or {}) for v in order)]
+        if not objects:
+            return [self.P("The measured comparison is in docs/rationale/README.md in the repository.")]
+        hdr = ["VARIANT", "SENSORS", "HARDWARE"] + [f"{o.upper()}: COVERAGE 3 mm, MISSION TIME" for o in objects]
+        rows = [[self.P(h, "hdr") for h in hdr]]
+        for v in order:
+            x = variants[v]
+            res = x.get("results") or {}
+            if not res:
+                continue
+            cells = [self.P(xml_escape(str(x.get("label", v))), "cell"), self.P(fmt_int(x.get("sensors")), "cell"),
+                     self.P(money(float(x.get("cost_usd") or 0)), "cell")]
+            for o in objects:
+                r = res.get(o)
+                if not r:
+                    cells.append(self.P("not run", "cell"))
+                    continue
+                txt = f"{fmt_pct(r.get('coverage_3mm'))}, {fmt_num(r.get('mission_min'), 1)} min"
+                if r.get("collisions"):
+                    txt += f", {int(r['collisions'])} collision" + ("s" if r["collisions"] != 1 else "")
+                if r.get("audit_pass") is False:
+                    txt += ", audit not passed"
+                cells.append(self.P(txt, "cell"))
+            rows.append(cells)
+        n = len(objects)
+        widths = [70 * mm, 18 * mm, 28 * mm] + [(273 - 116) / n * mm] * n
+        t = Table(rows, colWidths=widths, repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), C_DARK),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, C_RULE),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        note = self.P(
+            "One run per cell, seed 1, same code and settings for every variant. Coverage is true coverage "
+            "within 3 mm from the evaluator. Hardware is the BOM point total for that fleet, shared items included.")
+        return [t, Spacer(1, 1.5 * mm), note]
 
     # ---- write-up markdown
     def substitutions(self) -> dict:
@@ -488,9 +619,11 @@ class Builder:
         return {
             "rovers": str(c.rovers),
             "crane": str(c.crane),
+            "crane_scanners": str(c.crane * int(load_fleet().get("crane_heads", 1))),
             "n_spheres": str(c.spheres),
             "sensor_count": str(sensor_count(c.items)),
             "grand_total": money(totals(c.items)[0]),
+            "crane_count_note": crane_pair_note(getattr(self, "pair", None)),
         }
 
     def inline(self, s: str) -> str:
@@ -534,6 +667,10 @@ class Builder:
             elif ln.strip() == "{{results_table}}":
                 flush()
                 flow += self.results_table()
+                flow.append(Spacer(1, 2 * mm))
+            elif ln.strip() == "{{rationale_table}}":
+                flush()
+                flow += self.rationale_table()
                 flow.append(Spacer(1, 2 * mm))
             elif ln.strip() == "{{results_notes}}":
                 flush()
@@ -600,7 +737,7 @@ def parse_runs(pairs: list[str]) -> list[tuple[str, str]]:
 
 
 def build_pdf(out: Path, runs_dir: Path | None = None, runs: list[tuple[str, str]] | None = None,
-              date: dt.date | None = None) -> Builder:
+              date: dt.date | None = None, crane_pair: list[str] | None = None) -> Builder:
     ctx = load_items()
     rd = runs_dir or Path(os.environ.get("HANGAR_RUNS_DIR", "runs"))
     data = []
@@ -608,7 +745,8 @@ def build_pdf(out: Path, runs_dir: Path | None = None, runs: list[tuple[str, str
         r = read_run(rd, rid)
         r["name"] = name
         data.append(r)
-    b = Builder(ctx, data, date)
+    pair = [read_run(rd, rid) for rid in crane_pair] if crane_pair else None
+    b = Builder(ctx, data, date, pair)
     b.build(out)
     return b
 
@@ -618,9 +756,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="dist/BOM_F6RMWX.pdf")
     ap.add_argument("--runs-dir", default=None)
     ap.add_argument("--runs", nargs="*", default=[], help="name=run_id pairs")
+    ap.add_argument("--crane-pair", default="",
+                    help="two run ids of one object, comma-separated, that differ only in scanners under the hook")
     a = ap.parse_args(argv)
     out = Path(a.out)
-    b = build_pdf(out, Path(a.runs_dir) if a.runs_dir else None, parse_runs(a.runs))
+    pair = [x for x in a.crane_pair.split(",") if x] or None
+    b = build_pdf(out, Path(a.runs_dir) if a.runs_dir else None, parse_runs(a.runs), crane_pair=pair)
     pt, lo, hi = totals(b.ctx.items)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.2f} MB); total {money(pt)} (range {money(lo)} to {money(hi)}); "
           f"sensors {sensor_count(b.ctx.items)}/{SENSOR_LIMIT}")

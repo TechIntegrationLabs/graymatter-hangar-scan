@@ -42,8 +42,8 @@ items:
     notes: >-
       Justification: the crane already exists in the hangar, so the only way to scan upper surfaces without buying
       a gantry, a lift or a drone fleet is to make that crane positionable by software. The retrofit adds position
-      feedback on three axes, sway damping and a command interface; it replaces no steel. One hung scanner then
-      reaches every roof, crown and wing-top surface that floor rovers can never see. The crane's own position
+      feedback on three axes, sway damping and a command interface; it replaces no steel. Scanners hung under
+      the hook then reach every roof, crown and wing-top surface that floor rovers can never see. The crane's own position
       accuracy does not matter (assumed 20 mm), because the hung scanner resects on the wall spheres at every stop
       after the sway has settled.
       Price: no public list price. Estimated from typical controls modernization scope for a double-girder crane of

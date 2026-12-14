@@ -22,9 +22,11 @@ One command. It starts the simulator and the controller as separate processes, t
 evaluator and the provenance audit after the controller has exited.
 
 ```bash
-# Linux / macOS / Git Bash
+# Linux / macOS / Git Bash (Python 3.12)
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+# A Linux machine with no desktop also needs the libraries Open3D loads:
+#   xargs -a infra/apt-packages.txt sudo apt-get install -y
 ./scan.sh path/to/object.stl --out demo --seed 1
 ```
 
@@ -69,6 +71,22 @@ Open `http://localhost:8000`. Upload an STL, the job runs in the background, and
 the replay (robots, scanner heads, paths, scan wedges, survey spheres, collisions, fast-forward
 from 25x to 500x), the report and the PLY download.
 
+### Hosted demo
+
+https://hangar-scan-eight.vercel.app shows finished runs (the 787-10 and the benchmark objects)
+with the replay, the evaluation, the audit result and downloads, and takes STL uploads. The page
+itself is static. Uploads are scanned by the same code on one four-core workstation, one job at a
+time, so a small part takes a few minutes and an aircraft takes hours. `docs/HOSTING.md` has the
+details and the limits.
+
+### Why this fleet
+
+Ten ways to carry and locate the scanners were considered and the ones the simulator can run
+were measured against each other: rovers only, crane and catwalk scanners without rovers, fixed
+scanners only, one to three scanners under the hook, and the same fleet positioned by odometry
+alone. The Design tab of the viewer and `docs/rationale/README.md` show each option with a
+diagram, its measured result or its estimate, and the reason it was or was not chosen.
+
 ## How it works
 
 1. **Discovery.** Each unit takes a coarse scan and compares it with what the empty hangar should
@@ -92,8 +110,9 @@ from 25x to 500x), the report and the PLY download.
    and the scanners under the crane hook each take a pair of opposite arcs at the same time.
 5. **Merge.** No cloud-to-cloud registration is needed, because every station is already in the
    surveyed hangar frame. Points are filtered by predicted error, incidence and distance to the
-   building, then thinned best-first to an even 2.6 mm spacing. No meshing, no averaging, no
-   synthetic points.
+   building, then thinned best-first to an even 2.6 mm spacing. Clusters that run along the
+   building (returns around catwalk rails and wall fittings) are dropped. No meshing, no
+   averaging, no synthetic points.
 6. **Evaluation and audit.** After the controller exits, the evaluator compares the PLY with the
    object file, and the audit recomputes every output row from the simulator's signed packets and
    the controller's logged poses.
@@ -138,6 +157,10 @@ Run the checks:
 pip install -r requirements-dev.txt
 ruff check . && lint-imports && pytest -q -m "not slow"
 ```
+
+The same checks run on Ubuntu in GitHub Actions on every push (`.github/workflows/linux.yml`),
+together with one full scan from a clean checkout through `./scan.sh` and a build of the Docker
+image that then scans an object in the container and starts the upload service.
 
 ## Layout
 

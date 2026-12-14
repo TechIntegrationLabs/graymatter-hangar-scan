@@ -15,12 +15,16 @@ COPY web/ ./
 RUN npm run build
 
 FROM python:3.12-slim
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgl1 libgomp1 libspatialindex-dev \
-    && apt-get clean
 WORKDIR /app
+# Open3D needs libGL and libEGL even with no display; the list is shared with the CI workflow
+COPY infra/apt-packages.txt /tmp/apt-packages.txt
+RUN apt-get update \
+    && tr -d '\r' < /tmp/apt-packages.txt | xargs apt-get install -y --no-install-recommends \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# Import the native modules now, so a missing system library fails the build and not the first scan.
+RUN pip install --no-cache-dir -r requirements.txt \
+    && python -c "import open3d, fcl, rtree, manifold3d, numba, trimesh; print('native imports ok')"
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 ENV HANGAR_RUNS_DIR=/runs PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

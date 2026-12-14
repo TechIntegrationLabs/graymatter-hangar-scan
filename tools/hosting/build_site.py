@@ -40,7 +40,8 @@ def add_featured(out: Path, runs_dir: Path, names: list[str]) -> None:
         rows.append({"name": name, "run": f"./featured/{name}/", "object": Path(str(rep.get("object", ""))).name,
                      "coverage_3mm": cov, "date": day})
     (out / "featured").mkdir(exist_ok=True)
-    (out / "featured" / "index.json").write_text(json.dumps({"runs": rows}, indent=2) + "\n", encoding="utf-8")
+    index = {"runs": rows, "bom": (out / "BOM_F6RMWX.pdf").is_file()}
+    (out / "featured" / "index.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
 
 
 def build(backend: str, out: Path, featured: list[str] | None = None) -> Path:
@@ -60,6 +61,9 @@ def build(backend: str, out: Path, featured: list[str] | None = None) -> Path:
         "rewrites": [{"source": "/runs/:path*", "destination": f"{backend}/runs/:path*"}],
         "headers": [{"source": "/(.*)", "headers": [{"key": "X-Content-Type-Options", "value": "nosniff"}]}],
     }
+    bom = REPO / "dist" / "BOM_F6RMWX.pdf"  # the viewer links ./BOM_F6RMWX.pdf when the host serves it
+    if bom.is_file():
+        shutil.copyfile(bom, out / bom.name)
     if featured:
         add_featured(out, Path(os.environ.get("HANGAR_RUNS_DIR", REPO / "runs")), featured)
     (out / "vercel.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")

@@ -1,21 +1,34 @@
-# Design options — creative sensor/carrier combinations (2026-12-13)
+# Design options
 
-Ranked by creativity × scan efficiency × buildability in the remaining window. Status: **1 = baseline (building)**, **2–3 = approved upgrades**, 4 = fallback, 5–10 = write-up "next phase" only.
+The ten options that were considered are in `docs/rationale/README.md` and on the Design tab of
+the viewer. Each has a diagram, a measured result or an error-budget estimate, and the reason it
+was or was not chosen. That document is generated from stored runs
+(`python -m tools.rationale.build`), so it is the one to trust. This page only records how the
+list changed while the system was built.
 
-| # | Setup | Why it's efficient / creative | Catch | Decision |
-|---|---|---|---|---|
-| 1 | Existing overhead crane carries an inverted Leica RTC700 (upper surfaces); 2× Leica RTC500 on AgileX Ranger Mini rovers (undersides); passive survey-target network | Free overhead reach (GMR praised crane reuse); every scan self-resects from targets; 3–6 sensors | Crane speeds/sway unverified | **Baseline** |
-| 2 | Replace AT960 with **Leica Absolute Tracker ATS800**: tracks T-Mac on the arm's Zivid (6DoF) *and* direct-scans surfaces to 40 m | One sensor slot, two jobs (localizer + scanner); battery powered, made for AMR integration | Datasheet behind registration; treat accuracy as [EST] until sourced | **Approved upgrade** |
-| 3 | 2× fixed RTC500 on the existing catwalks (z≈6 m and z≈12 m, opposite corners) — reduced form of motorized catwalk-rail shuttles | Parallel discovery + global reference cloud from oblique views; zero navigation risk; reuses existing structure | Too far (20–30 m) to be the 3 mm layer; reference/discovery only | **Approved upgrade** |
-| 4 | Leapfrog swarm: 3–4 rovers with RTC500 on telescoping masts, alternate scan/move, target resection | Cheapest; strong on small parts; it is the fallback scaled | No wing tops without the crane | Fallback |
-| 5 | Nikon APDIS laser radar (MPE 20 µm + 5 µm/m, 0.5–30/50 m, no targets) on crane head or catwalk | Absolute world-frame points → anchor patches that pin TLS clouds, gap fill | ~16k pts/s → whole 787 at 3 mm ≈ 4 h; anchors only | Write-up |
-| 6 | Spidercam-class 4-winch cable robot carrying a TLS | Whole-floor aerial coverage, fast moves | Cable/fin interference; crane does it for free | Write-up |
-| 7 | Fixed ceiling/catwalk TLS grid (6–8 units) + one mobile gap-filler | Fastest mission time (bulk in minutes) | Range-limited 3 mm coverage | Write-up (partly realised by #3) |
-| 8 | Planned-contact vacuum crawler on the fuselage with a close-range camera (FAQ permits planned contact) | Most creative; close range everywhere on top | No confirmed commercial product; hard to simulate | Write-up |
-| 9 | Spot + Leica BLK ARC (certified integration) for discovery; Spot Arm into gear bays | Legs step over clutter; arm reaches wells | Mobile-mapping accuracy ≫ 3 mm; leg animation required | Write-up |
-| 10 | Drone carrying a tracker reflector + close-range camera | Fast tail/fin access | Downwash, flight time, line-of-sight loss | Write-up |
+## What changed between the first list and the final fleet
 
-## Upgrade specs for implementation
-- **ATS800 (#2):** one sensor; modes `track_6dof(T-Mac)` (reuse AT960 tracking model) and `direct_scan(roi, spacing)` (narrow-beam reflectorless scanning ≤40 m; slow point rate — use for edges, gaps, gear bays and anchor patches, not bulk). Self-resects from surveyed SMR nests. Mark all numeric specs `[EST]` with source until the datasheet is obtained (ChatGPT lane). Battery model required.
-- **Catwalk TLS (#3):** two fixed RTC500 stations, e.g. NE corner on the z≈6 m catwalk and SW corner on the z≈12 m catwalk (pick exact mount points from the hangar STL catwalk decks, clear of guardrails). Fixed external power (no battery). Role: Layer 1 discovery in parallel with crane/rover home scans, then a global reference cloud for ICP gating. Count: +2 sensors.
-- Sensor total after upgrades (FAQ counting): crane RTC700 1 + rover RTC500 ×2 + catwalk RTC500 ×2 + ATS800 1 + Zivid 1 (+ rovers/MiR if counted) → 7–10 ≤ 20.
+- **The crane went from one scanner to a cluster.** The first plan hung a single scanner under
+  the hook. In the early 787 runs the crane was still working long after the rovers had finished,
+  so the scanners now hang side by side on a short beam and one crane stop serves several scan
+  windows. On mid-size objects one, two and three scanners measure the same coverage, and the
+  third is kept for aircraft-size objects only. See the crane rows in the rationale table.
+- **Every other rover got a low mount.** A mast at 1.6 m sees almost nothing of the underside of
+  a raised object. Half the rovers now carry the scanner at 0.65 m and drive under anything they
+  fit beneath.
+- **Fixed scanners on the catwalks were built, measured and dropped.** They were an approved
+  upgrade in the first list. At 45 to 60 m from the object nearly every point falls outside the
+  accuracy the export accepts. The simulator still supports them (`--catwalk N`) so the
+  comparison can be repeated.
+- **The tracker and the arm-mounted camera were not built.** A laser tracker that follows a
+  close-range camera on an arm would reach gear bays and other recesses. It adds a second
+  localisation chain and a manipulator to simulate honestly, and the time went to making the
+  scanner fleet finish its mission instead. It stays in the rationale as an estimate.
+- **Odometry-only positioning was added as a control.** It is the same fleet with the survey
+  spheres switched off, to show what the sphere network buys.
+
+## Not simulated, and why
+
+Mirror carts, a profiler swept by the crane bridge, laser radar anchor patches, a cable robot and
+a crawler that drives on the object are described in the rationale with an estimate each. None of
+them is in the simulator, so none of them has a measured number, and none is claimed.

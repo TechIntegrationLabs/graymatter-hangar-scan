@@ -21,6 +21,25 @@ export function hasBackend(): Promise<boolean> {
   return backendProbe;
 }
 
+let staticBomProbe: Promise<boolean> | null = null;
+
+/**
+ * True when a static host bundles the BOM PDF. The site builder records that in featured/index.json
+ * ("bom": true), which the static site always has, so nothing is requested that could 404.
+ */
+function staticHasBom(): Promise<boolean> {
+  if (!staticBomProbe) {
+    staticBomProbe = fetch("./featured/index.json", { headers: { accept: "application/json" } })
+      .then(async (r) => {
+        if (!r.ok || !/json/.test(r.headers.get("content-type") ?? "")) return false;
+        const j = await r.json().catch(() => null);
+        return j?.bom === true;
+      })
+      .catch(() => false);
+  }
+  return staticBomProbe;
+}
+
 export function useBackend(): boolean | null {
   const [v, setV] = useState<boolean | null>(null);
   useEffect(() => {
@@ -43,7 +62,10 @@ export function useServed(url: string | null, type: RegExp, backendOnly = false)
     let live = true;
     setOk(false);
     if (!url) return;
-    void (backendOnly ? hasBackend() : Promise.resolve(true)).then((go) => {
+    const allowed = backendOnly
+      ? hasBackend().then((b) => b || (url === BOM_URL ? staticHasBom() : false))
+      : Promise.resolve(true);
+    void allowed.then((go) => {
       if (!go || !live) return;
       fetch(url, { method: "HEAD" })
         .then((r) => live && setOk(r.ok && type.test(r.headers.get("content-type") ?? "")))
@@ -57,5 +79,5 @@ export function useServed(url: string | null, type: RegExp, backendOnly = false)
   return ok;
 }
 
-/** The BOM PDF only exists where the backend serves the repo's dist/ output. */
+/** The BOM PDF exists where the backend serves it from web/dist, or where a static host bundles it. */
 export const BOM_URL = "./BOM_F6RMWX.pdf";
