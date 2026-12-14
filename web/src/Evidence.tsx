@@ -69,6 +69,7 @@ export default function Evidence({ run }: { run: Run }) {
       </section>
 
       <aside className="rail ev-rail" aria-label="Final metrics">
+        <div className="ev-rail-in">
         <SampleNote />
         <h2>Coverage within 3 mm</h2>
         <div className="score">{isNum(cov3) ? fmtPct(cov3, 2) : pending ? "..." : "n/a"}</div>
@@ -85,6 +86,7 @@ export default function Evidence({ run }: { run: Run }) {
           <p className="na">{pending ? "Loading evaluation..." : "Evaluation not available for this run."}</p>
         )}
         {source && <p className="src">Source: {source}, evaluated after the run against ground truth.</p>}
+        </div>
       </aside>
 
       <section className={`compare ${showCurve ? "" : "solo"}`} aria-label="Coverage analysis">
