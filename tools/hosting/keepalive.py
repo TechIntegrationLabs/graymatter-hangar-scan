@@ -67,6 +67,21 @@ def save_state(state: dict) -> None:
     STATE.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
 
+_MUTEX = None
+
+
+def only_instance() -> bool:
+    """True if no other keepalive is running. A named mutex, because a second process can bind a
+    port that is already bound on Windows, so a port is not a reliable lock there."""
+    global _MUTEX
+    if os.name != "nt":
+        return True
+    import ctypes
+
+    _MUTEX = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\HangarScanKeepalive")
+    return ctypes.windll.kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
+
+
 def keep_awake() -> None:
     """Ask Windows not to sleep while this process lives (no effect elsewhere)."""
     if os.name == "nt":
@@ -152,6 +167,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--once", action="store_true", help="one pass, then exit (for testing)")
     a = ap.parse_args(argv)
 
+    if not a.once and not only_instance():
+        return 0  # the scheduled task fires every few minutes; one loop is enough
     state = load_state()
     if a.featured:
         state["featured"] = [n for n in a.featured.split(",") if n]
@@ -163,11 +180,11 @@ def main(argv: list[str] | None = None) -> int:
     log(f"keepalive up: port {a.port}, backend {state.get('backend')}, featured {state['featured']}")
     while True:
         # 1. the API on this machine
-        if healthy(local):
+        if healthy(local, 30.0):
             api_fail = 0
         else:
             api_fail += 1
-            if api_fail >= 2:
+            if api_fail >= 3:  # three misses of 30 s each: a busy machine answers slowly, a dead one never
                 log("API not answering, starting it")
                 start_api(a.port, a.runs_dir)
                 api_fail = 0
@@ -176,9 +193,9 @@ def main(argv: list[str] | None = None) -> int:
         backend = state.get("backend")
         if backend and healthy(backend, 20.0):
             pub_fail = 0
-        elif healthy(local):
+        elif healthy(local, 30.0):
             pub_fail += 1
-            if pub_fail >= 3 or not backend:
+            if pub_fail >= 4 or not backend:
                 log(f"public address {backend} not answering, starting a new tunnel")
                 _, url = start_tunnel(a.cloudflared, a.port)
                 pub_fail = 0
