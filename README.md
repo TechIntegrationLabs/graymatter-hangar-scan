@@ -22,9 +22,11 @@ One command. It starts the simulator and the controller as separate processes, t
 evaluator and the provenance audit after the controller has exited.
 
 ```bash
-# Linux / macOS / Git Bash
+# Linux / macOS / Git Bash (Python 3.12)
 python -m venv .venv && . .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+# A Linux machine with no desktop also needs the libraries Open3D loads:
+#   xargs -a infra/apt-packages.txt sudo apt-get install -y
 ./scan.sh path/to/object.stl --out demo --seed 1
 ```
 

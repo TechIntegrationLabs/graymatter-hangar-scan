@@ -15,10 +15,12 @@ COPY web/ ./
 RUN npm run build
 
 FROM python:3.12-slim
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgl1 libgomp1 libspatialindex-dev \
-    && apt-get clean
 WORKDIR /app
+# Open3D needs libGL and libEGL even with no display; the list is shared with the CI workflow
+COPY infra/apt-packages.txt /tmp/apt-packages.txt
+RUN apt-get update \
+    && xargs -a /tmp/apt-packages.txt apt-get install -y --no-install-recommends \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .

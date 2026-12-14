@@ -165,15 +165,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--scope", default=os.environ.get("VERCEL_SCOPE") or "til-abs")
     ap.add_argument("--interval", type=float, default=60.0)
     ap.add_argument("--once", action="store_true", help="one pass, then exit (for testing)")
+    ap.add_argument("--deploy", action="store_true",
+                    help="rebuild and publish the site for the saved backend address now, then exit")
     a = ap.parse_args(argv)
 
-    if not a.once and not only_instance():
-        return 0  # the scheduled task fires every few minutes; one loop is enough
     state = load_state()
     if a.featured:
         state["featured"] = [n for n in a.featured.split(",") if n]
     state.setdefault("featured", [])
     save_state(state)
+    if a.deploy:
+        if not state.get("backend"):
+            log("no saved backend address; run the loop once first")
+            return 1
+        state["deployed"] = deploy(state["backend"], state["featured"], a.runs_dir, a.scope)
+        state["deployed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        save_state(state)
+        return 0 if state["deployed"] else 1
+    if not a.once and not only_instance():
+        return 0  # the scheduled task fires every few minutes; one loop is enough
     keep_awake()
     local = f"http://127.0.0.1:{a.port}"
     api_fail = pub_fail = 0
@@ -211,7 +221,8 @@ def main(argv: list[str] | None = None) -> int:
                     save_state(state)
                 else:
                     log("tunnel did not report an address")
-        # 3. a deploy that failed earlier is retried
+        # 3. a deploy that failed earlier is retried; the featured list may have been changed by --deploy
+        state = {**state, **{k: v for k, v in load_state().items() if k in ("featured", "deployed")}}
         if state.get("backend") and state.get("deployed") is False and healthy(state["backend"], 20.0):
             state["deployed"] = deploy(state["backend"], state["featured"], a.runs_dir, a.scope)
             state["deployed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
