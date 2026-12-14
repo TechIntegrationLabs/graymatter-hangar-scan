@@ -1,4 +1,7 @@
 libgl1
 libegl1
 libgomp1
+libusb-1.0-0
+libudev1
+libx11-6
 libspatialindex-dev
