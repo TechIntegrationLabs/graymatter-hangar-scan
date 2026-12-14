@@ -119,3 +119,24 @@ code { background: var(--bg3); padding: 1px 6px; border-radius: 4px; font-size: 
   .tabs a { font-size: 16px; min-height: 46px; }
   .tabs a.on::after { bottom: 4px; }
 }
+
+/* ------------------------------------------------------------ capture mode (?capture=1, demo video only) */
+.capture, .capture * { cursor: none !important; scrollbar-width: none !important; }
+.capture *::-webkit-scrollbar { display: none !important; }
+.capture .mission .footnote, .capture .cloud-note, .capture .ev-actions { display: none; }
+.capture *, .capture *::before, .capture *::after { transition: none !important; animation: none !important; caret-color: transparent; }
+.cap-bar { position: fixed; left: 0; right: 0; bottom: 34px; margin: 0 auto; width: fit-content; z-index: 2147483000; display: flex; align-items: center; gap: 16px; max-width: min(1240px, calc(100% - 80px)); padding: 16px 28px 16px 22px; background: linear-gradient(108deg, #10282bf2, #0d191ef2 60%, #102d2cf2); border: 1px solid #4b6a70; border-radius: 10px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); font-size: 26px; line-height: 1.25; letter-spacing: -0.01em; color: var(--text); pointer-events: none; }
+/* CaptureOverlay anchors the bar to the visible 3D stage (left, right, bottom) before each frame */
+.cap-bar i { flex: none; align-self: stretch; width: 5px; border-radius: 3px; background: var(--mint); }
+.cap-card { position: fixed; inset: 0; z-index: 2147483600; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #1d3842 0%, #0f2129 50%, #081116 100%); }
+.cap-card-in { display: grid; justify-items: center; gap: 26px; text-align: center; max-width: 1500px; padding: 0 60px; }
+.cap-brand { display: flex; align-items: center; gap: 26px; font-weight: 700; letter-spacing: -0.05em; font-size: 112px; line-height: 1; }
+.cap-card.end .cap-brand { font-size: 64px; gap: 18px; }
+.cap-sub { font-size: 38px; color: #d9e7ea; letter-spacing: -0.02em; max-width: 1300px; }
+.cap-card.end .cap-sub { font-size: 30px; color: var(--dim); }
+.cap-tag { margin-top: 10px; font-size: 22px; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase; color: var(--mint); border: 1px solid var(--mint); border-radius: 6px; padding: 8px 18px; }
+.cap-rows { display: grid; grid-template-columns: repeat(3, minmax(300px, 1fr)); gap: 18px 22px; margin-top: 8px; }
+.cap-row { display: grid; gap: 6px; padding: 22px 26px; text-align: left; background: #0d1a20d9; border: 1px solid #36505a; border-left: 5px solid var(--mint); border-radius: 8px; }
+.cap-row strong { font-size: 50px; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; color: #fff; }
+.cap-row small { font-size: 20px; color: #c5d5dc; }
+.cap-foot { font-size: 30px; color: var(--mint); letter-spacing: -0.01em; }

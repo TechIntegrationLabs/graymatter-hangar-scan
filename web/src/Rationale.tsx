@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CAPTURE } from "./capture";
 
 // ---- data shapes (web/public/rationale/rationale.json, written by tools/rationale/build.py)
 interface RunRec {
@@ -125,7 +126,7 @@ function Numbers({ o }: { o: Option }) {
 function Card({ o }: { o: Option }) {
   return (
     <article className="rat-card" id={o.id}>
-      <img className="rat-diagram" src={o.svg} alt={`Top and side view of the hangar for: ${o.title}`} loading="lazy" width={340} height={470} />
+      <img className="rat-diagram" src={o.svg} alt={`Top and side view of the hangar for: ${o.title}`} loading={CAPTURE ? "eager" : "lazy"} width={340} height={470} />
       <div className="rat-card-b">
         <div className="rat-head">
           <span className="rat-rank">#{o.rank}</span>
@@ -299,7 +300,7 @@ export default function Rationale() {
               <h2 id="rat-charts">Charts</h2>
               <div className="rat-charts">
                 {data.charts.map((c) => (
-                  <img key={c.file} src={c.src} alt={c.title} loading="lazy" width={400} height={320} />
+                  <img key={c.file} src={c.src} alt={c.title} loading={CAPTURE ? "eager" : "lazy"} width={400} height={320} />
                 ))}
               </div>
             </section>

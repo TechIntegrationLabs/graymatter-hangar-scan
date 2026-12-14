@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { cloudMaterial, updateCloudMaterial } from "./cloudMaterial";
 import { cloudBounds, fitCamera, pointSpacing, type FitBox } from "./frame";
 import type { Cloud } from "./ply";
+import { CANVAS_DPR, CAPTURE, FRAMELOOP, applyOrbit } from "./capture";
 
 export type CloudCam = "iso" | "top" | "side" | "under";
 
@@ -47,6 +48,7 @@ function Rig({ box, view }: { box: Box; view: CloudCam }) {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const ctl = useRef<React.ComponentRef<typeof OrbitControls>>(null);
   const size = useThree((s) => s.size);
+  const base = useRef({ dist: 0, dir: new THREE.Vector3(), target: new THREE.Vector3() });
   useEffect(() => {
     const dir =
       view === "top" ? new THREE.Vector3(0, -0.03, 1) : view === "side" ? new THREE.Vector3(0, -1, 0.06) : view === "under" ? new THREE.Vector3(0.2, -0.3, -1) : new THREE.Vector3(-0.75, -0.9, 0.55);
@@ -60,14 +62,26 @@ function Rig({ box, view }: { box: Box; view: CloudCam }) {
       ctl.current.update();
     }
     camera.lookAt(f.target);
+    base.current.dist = f.dist;
+    base.current.dir.copy(dir);
+    base.current.target.copy(f.target);
   }, [box, view, camera, size.width, size.height]);
-  return <OrbitControls ref={ctl} makeDefault enableDamping dampingFactor={0.12} />;
+  useFrame(() => {
+    if (applyOrbit(camera, base.current.target, base.current.dist, base.current.dir)) {
+      // keep the clip planes around the object at any orbit distance
+      const d = camera.position.distanceTo(base.current.target);
+      camera.near = d / 200;
+      camera.far = d * 20;
+      camera.updateProjectionMatrix();
+    }
+  }, CAPTURE ? -1 : 0);
+  return <OrbitControls ref={ctl} makeDefault enabled={!CAPTURE} enableDamping dampingFactor={0.12} />;
 }
 
 export default function CloudView({ cloud, view }: { cloud: Cloud; view: CloudCam }) {
   const box = useMemo(() => cloudBounds(cloud), [cloud]);
   return (
-    <Canvas camera={{ fov: 35, up: [0, 0, 1], position: [-5, -5, 3] }} dpr={[1, 2]} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
+    <Canvas camera={{ fov: 35, up: [0, 0, 1], position: [-5, -5, 3] }} dpr={CANVAS_DPR} frameloop={FRAMELOOP} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
       <Points cloud={cloud} box={box} />
       <Rig box={box} view={view} />
     </Canvas>

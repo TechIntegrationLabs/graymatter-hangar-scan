@@ -1,0 +1,153 @@
+{
+  "comment": "Demo video storyboard for tools/video/capture.mjs. Never type a result number here: every {ns.key} is filled at capture time from the run's own files (report.json, eval/metrics.json, audit/audit.json) or rationale.json, and from what the viewer parsed from replay.json. Times 'at' are fractions of the segment. Orbit az/el are degrees (absolute: az from +X toward +Y; rel: offsets from the view's own framing), ds scales the view's framing distance.",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "segments": [
+    {
+      "id": "title",
+      "dur": 4,
+      "run": "main",
+      "route": "#/mission",
+      "static": true,
+      "card": {
+        "kind": "title",
+        "title": "HangarScan",
+        "sub": "Autonomous 3 mm scanning of any object in the hangar",
+        "tag": "Unique ID F6RMWX"
+      }
+    },
+    {
+      "id": "mission",
+      "dur": 35,
+      "run": "main",
+      "route": "#/mission",
+      "camera": "overview",
+      "time": [
+        { "at": 0, "t": 0 },
+        { "at": 0.14, "t": 260 },
+        { "at": 1, "t": "end" }
+      ],
+      "orbit": [
+        { "at": 0, "az": 0, "el": -6, "ds": 0.78, "rel": true },
+        { "at": 0.5, "az": 22, "el": 0, "ds": 0.84, "rel": true },
+        { "at": 1, "az": 42, "el": 5, "ds": 0.9, "rel": true }
+      ],
+      "captions": [
+        { "at": 0, "text": "Each unit first scans the fixed survey spheres and resects its own position" },
+        { "at": 0.16, "text": "{main.Rovers} rovers with one laser scanner each, {main.high} on tall masts and {main.low} low for the underside" },
+        { "at": 0.36, "text": "{main.Crane_heads} more scanners hang under the existing crane hook for the upper surfaces" },
+        { "at": 0.55, "text": "The fans are scan windows: what each scanner is measuring at that moment" },
+        { "at": 0.74, "text": "{main.collisions_sentence}" },
+        { "at": 0.88, "text": "The cloud is a sample of the final output, {main.points} measured points with no meshing" }
+      ]
+    },
+    {
+      "id": "inspection",
+      "dur": 12,
+      "run": "main",
+      "route": "#/inspection",
+      "clicks": [
+        { "at": 0, "sel": ".unit-tabs [role=tab]", "text": "Crane cluster" },
+        { "at": 0.334, "sel": ".unit-tabs [role=tab]", "text": "Low rover" },
+        { "at": 0.667, "sel": ".unit-tabs [role=tab]", "text": "Scanner head" }
+      ],
+      "orbit": [
+        { "at": 0, "az": -14, "el": 0, "ds": 1, "rel": true },
+        { "at": 0.333, "az": 14, "el": 3, "ds": 1, "rel": true },
+        { "at": 0.334, "az": -14, "el": 0, "ds": 1, "rel": true },
+        { "at": 0.666, "az": 14, "el": 3, "ds": 1, "rel": true },
+        { "at": 0.667, "az": -14, "el": 0, "ds": 1, "rel": true },
+        { "at": 1, "az": 14, "el": 3, "ds": 1, "rel": true }
+      ],
+      "captions": [
+        { "at": 0, "text": "Crane cluster: {main.crane_heads} inverted scanners on one hook block" },
+        { "at": 0.334, "text": "Low rover: the manufacturer's robot model with the scanner on a short mast" },
+        { "at": 0.667, "text": "Scanner head, modelled from the datasheet dimensions" }
+      ]
+    },
+    {
+      "id": "evidence",
+      "dur": 15,
+      "run": "main",
+      "route": "#/evidence",
+      "clicks": [
+        { "at": 0, "sel": ".views button", "text": "3/4" },
+        { "at": 0.4, "sel": ".views button", "text": "Underside" }
+      ],
+      "orbit": [
+        { "at": 0, "az": -146, "el": 22, "ds": 0.84 },
+        { "at": 0.38, "az": -116, "el": 28, "ds": 0.76 },
+        { "at": 0.4, "az": -76, "el": -62, "ds": 0.82 },
+        { "at": 1, "az": -24, "el": -56, "ds": 0.78 }
+      ],
+      "scroll": [
+        { "at": 0, "y": 0 },
+        { "at": 0.7, "y": 0 },
+        { "at": 0.8, "y": "max" },
+        { "at": 1, "y": "max" }
+      ],
+      "captions": [
+        { "at": 0, "text": "Coverage within 3 mm of the true surface: {main.coverage_3mm}, evaluated after the run" },
+        { "at": 0.4, "text": "From below: every point here is a measured point, nothing is filled in" },
+        { "at": 0.72, "text": "Coverage against mission time and by region, read from the evaluation files" }
+      ]
+    },
+    {
+      "id": "small",
+      "dur": 8,
+      "run": "small",
+      "route": "#/mission",
+      "camera": "overview",
+      "time": [
+        { "at": 0, "t": 0 },
+        { "at": 1, "t": "end" }
+      ],
+      "orbit": [
+        { "at": 0, "az": -8, "el": 0, "ds": 1.0, "rel": true },
+        { "at": 1, "az": 22, "el": 4, "ds": 0.92, "rel": true }
+      ],
+      "captions": [
+        { "at": 0, "text": "Same code, another object: {small.object}, {small.coverage_3mm} within 3 mm" }
+      ]
+    },
+    {
+      "id": "design",
+      "dur": 24,
+      "run": "main",
+      "route": "#/design",
+      "scroll": [
+        { "at": 0, "sel": "#rat-opts", "dy": -24 },
+        { "at": 0.08, "sel": "#rat-opts", "dy": -24 },
+        { "at": 0.5, "sel": "#rat-cmp", "dy": -24 },
+        { "at": 0.66, "sel": "#rat-cmp", "dy": -24 },
+        { "at": 0.86, "sel": "#rat-charts", "dy": -24 },
+        { "at": 1, "sel": "#rat-charts", "dy": -24 }
+      ],
+      "captions": [
+        { "at": 0, "text": "{design.Options} options considered, {design.measured} measured, {design.chosen} chosen" }
+      ]
+    },
+    {
+      "id": "end",
+      "dur": 5,
+      "run": "main",
+      "static": true,
+      "card": {
+        "kind": "end",
+        "title": "HangarScan",
+        "sub": "{main.object}, run {main.run}",
+        "rows": [
+          { "value": "{main.coverage_3mm}", "label": "Coverage within 3 mm, evaluated after the run" },
+          { "value": "{main.rms_mm}", "label": "RMS error of points within 100 mm" },
+          { "value": "{main.mission_time}", "label": "Simulated mission time" },
+          { "value": "{main.sensors_of}", "label": "Perception sensors used, limit 20" },
+          { "value": "{main.collisions_n}", "label": "Collisions" },
+          { "value": "{main.audit}", "label": "Provenance audit, {main.audit_rows} points checked" }
+        ],
+        "foot": "Every point traces to a logged measurement",
+        "tag": "Unique ID F6RMWX"
+      }
+    }
+  ]
+}

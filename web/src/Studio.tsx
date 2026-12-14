@@ -1,8 +1,9 @@
 import { Environment, Html, Lightformer, OrbitControls, useGLTF } from "@react-three/drei";
-import { Canvas, useThree } from "@react-three/fiber";
-import { Suspense, useEffect, useMemo } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ASSET_BASE, useModels, type LeicaModel, type RangerModel } from "./assets";
+import { CANVAS_DPR, CAPTURE, FRAMELOOP, applyOrbit } from "./capture";
 import type { UnitType } from "./derive";
 import { CRANE_HEAD_SPACING, FIXED_POST_HEIGHT } from "./model";
 import { CraneCarrier, FixedMount, SCANNER, SMAT, ScannerModel } from "./ScannerModel";
@@ -193,6 +194,7 @@ interface Framing {
 function Rig({ f }: { f: Framing }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const base = useRef({ dist: 0, dir: new THREE.Vector3(), target: new THREE.Vector3() });
   useEffect(() => {
     const narrow = size.width < size.height * 0.9;
     const k = narrow ? f.kn ?? 1.5 : 1.28;
@@ -203,8 +205,14 @@ function Rig({ f }: { f: Framing }) {
     cam.updateProjectionMatrix();
     camera.position.set(f.target[0] + (f.cam[0] - f.target[0]) * k, f.target[1] + (f.cam[1] - f.target[1]) * k, f.target[2] + (f.cam[2] - f.target[2]) * k);
     camera.lookAt(...f.target);
+    base.current.target.set(...f.target);
+    base.current.dir.copy(camera.position).sub(base.current.target);
+    base.current.dist = base.current.dir.length();
   }, [f, camera, size.width, size.height]);
-  return <OrbitControls makeDefault target={f.target} autoRotate autoRotateSpeed={0.55} enableDamping enablePan={false} minDistance={0.8} maxDistance={9} maxPolarAngle={Math.PI * 0.62} />;
+  useFrame(() => {
+    applyOrbit(camera, base.current.target, base.current.dist, base.current.dir);
+  }, CAPTURE ? -1 : 0);
+  return <OrbitControls makeDefault enabled={!CAPTURE} target={f.target} autoRotate={!CAPTURE} autoRotateSpeed={0.55} enableDamping enablePan={false} minDistance={0.8} maxDistance={9} maxPolarAngle={Math.PI * 0.62} />;
 }
 
 export type StudioType = UnitType | "scanner";
@@ -304,7 +312,7 @@ export default function Studio({ type, heads, mastZ, callouts = true }: { type: 
     return { target: [0.15, 0.1, 0.42], cam: [2.0, -2.2, 1.25] };
   }, [type]);
   return (
-    <Canvas camera={{ fov: 32, up: [0, 0, 1], near: 0.05, far: 60 }} dpr={[1, 2]} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
+    <Canvas camera={{ fov: 32, up: [0, 0, 1], near: 0.05, far: 60 }} dpr={CANVAS_DPR} frameloop={FRAMELOOP} gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}>
       <hemisphereLight args={["#ffffff", "#aeb6ba", 0.9]} />
       <ambientLight intensity={0.35} />
       <directionalLight position={[3, -4, 6]} intensity={2.4} />

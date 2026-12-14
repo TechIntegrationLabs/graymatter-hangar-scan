@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { modeLabel } from "./derive";
 import { Logo } from "./Icons";
 import Mission from "./Mission";
+import { CAPTURE } from "./capture";
 import { PRESENT } from "./present";
 import { loadFromFiles, loadFromUrl, useStore } from "./store";
 
@@ -9,6 +10,7 @@ const Rationale = lazy(() => import("./Rationale"));
 const Evidence = lazy(() => import("./Evidence"));
 const Review = lazy(() => import("./Review"));
 const Inspection = lazy(() => import("./Inspection"));
+const CaptureOverlay = lazy(() => import("./CaptureOverlay"));
 
 export type Tab = "mission" | "inspection" | "evidence" | "review" | "design";
 const TABS: [Tab, string][] = [
@@ -154,6 +156,11 @@ export default function App() {
       </main>
       <input ref={fileRef} type="file" multiple accept=".json,.ply" hidden onChange={(e) => e.target.files && void loadFromFiles([...e.target.files])} />
       {drag && <div className="drop-overlay">Drop replay.json, report.json and a preview PLY</div>}
+      {CAPTURE && (
+        <Suspense fallback={null}>
+          <CaptureOverlay />
+        </Suspense>
+      )}
     </div>
   );
 }

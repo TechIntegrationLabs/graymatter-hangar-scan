@@ -6,6 +6,7 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { ASSET_BASE } from "./assets";
+import { animNow } from "./capture";
 import { CRANE_HEAD_SPACING, fmtClock, poseIsSensorHeight, sampleTrack, type Num3, type Run, type Sample, type Track } from "./model";
 import { HANGAR_PLANES, planesChanged } from "./clip";
 import { cloudMaterial, updateCloudMaterial } from "./cloudMaterial";
@@ -531,7 +532,7 @@ export function FovWedges({ run }: { run: Run }) {
       g.rotation.z = yaw ?? 0;
       // inverted scanner (crane): sensor frame = world rotated by pi about X, so positive elevation looks DOWN
       flip.rotation.x = cap.inverted ? Math.PI : 0;
-      const k = 0.55 + 0.25 * Math.sin(performance.now() / 260);
+      const k = 0.55 + 0.25 * Math.sin(animNow() / 260);
       (m.fill.material as THREE.MeshBasicMaterial).opacity = (cap.inverted ? 0.06 : 0.085) * (k + 0.45);
     }
   });
@@ -626,9 +627,9 @@ export function TargetScans({ run }: { run: Run }) {
         o.lines.geometry.setDrawRange(0, order.length * 2);
       }
       const ph = ((t - sc.t0) / Math.max(sc.t1 - sc.t0, 1e-3)) % 1;
-      const pulse = (performance.now() / 900) % 1;
+      const pulse = (animNow() / 900) % 1;
       o.lines.visible = run.targets.length > 0;
-      (o.lines.material as THREE.LineBasicMaterial).opacity = 0.12 + 0.22 * (0.5 + 0.5 * Math.sin(performance.now() / 180)) + 0.08 * ph;
+      (o.lines.material as THREE.LineBasicMaterial).opacity = 0.12 + 0.22 * (0.5 + 0.5 * Math.sin(animNow() / 180)) + 0.08 * ph;
       o.ring.visible = true;
       o.ring.position.set(sx, sy, sz);
       o.ring.scale.setScalar(0.6 + pulse * 5);
@@ -661,7 +662,7 @@ export function Collisions({ run }: { run: Run }) {
   const sel = useStore((s) => s.selectedCollision);
   const refs = useRef<(THREE.Group | null)[]>([]);
   useFrame(({ camera }) => {
-    const now = performance.now() / 1000;
+    const now = animNow() / 1000;
     run.collisions.forEach((c, i) => {
       const g = refs.current[i];
       if (!g || !c.pos) return;

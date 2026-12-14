@@ -8,6 +8,7 @@ import { Cloud, Collisions, FovWedges, Floor, Hangar, Planned, Stations, TargetS
 import { Robots } from "./Robots";
 import { boxOf, cloudBounds, fitCamera, type FitBox } from "./frame";
 import type { Cloud as CloudData } from "./ply";
+import { CANVAS_DPR, CAPTURE, FRAMELOOP, applyOrbit } from "./capture";
 import { PRESENT } from "./present";
 import { clock, useStore } from "./store";
 
@@ -68,6 +69,9 @@ function CameraRig({ run }: { run: Run }) {
   const nonce = useStore((s) => s.camNonce);
   const tmp = useMemo<Sample>(() => ({ x: 0, y: 0, z: 0, yaw: 0, cum: 0, vx: 0, vy: 0 }), []);
   const prev = useRef(new THREE.Vector3());
+  // capture mode: the framing distance and direction the preset chose, for setOrbit
+  const base = useRef(0);
+  const baseDir = useRef(new THREE.Vector3());
   const picked = useStore((s) => s.followUnit);
   const followUnit = picked && run.tracks[picked] ? picked : run.units.find((u) => u.kind === "rover" && run.tracks[u.id])?.id ?? run.units.find((u) => run.tracks[u.id])?.id;
   const cloudN = useStore((s) => s.cloud?.n ?? 0);
@@ -111,21 +115,28 @@ function CameraRig({ run }: { run: Run }) {
       prev.current.set(tmp.x, tmp.y, fz);
     }
     c.update();
+    base.current = camera.position.distanceTo(c.target);
+    baseDir.current.copy(camera.position).sub(c.target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset, nonce, run, followUnit, cloudN]);
 
+  // in capture mode this runs before every other frame callback, so the hangar cutaway and labels see this frame's camera
   useFrame(() => {
     const c = controls.current;
-    if (!c || preset !== "follow" || !followUnit) return;
-    sampleTrack(run.tracks[followUnit], clock.t, tmp);
-    const nx = tmp.x, ny = tmp.y, nz = followZ(tmp);
-    camera.position.x += nx - prev.current.x;
-    camera.position.y += ny - prev.current.y;
-    camera.position.z += nz - prev.current.z;
-    c.target.set(nx, ny, nz);
-    prev.current.set(nx, ny, nz);
-  });
-  return <OrbitControls ref={controls} makeDefault autoRotate={PRESENT} autoRotateSpeed={0.35} enableDamping dampingFactor={0.12} maxDistance={260} minDistance={1.5} maxPolarAngle={Math.PI * 0.499 + 0.0} />;
+    if (!c) return;
+    if (preset === "follow" && followUnit) {
+      sampleTrack(run.tracks[followUnit], clock.t, tmp);
+      const nx = tmp.x, ny = tmp.y, nz = followZ(tmp);
+      camera.position.x += nx - prev.current.x;
+      camera.position.y += ny - prev.current.y;
+      camera.position.z += nz - prev.current.z;
+      c.target.set(nx, ny, nz);
+      prev.current.set(nx, ny, nz);
+    }
+    applyOrbit(camera, c.target, base.current, baseDir.current);
+  }, CAPTURE ? -1 : 0);
+  // capture mode: no user input, so the controls stay disabled (no damping updates, no extra frames)
+  return <OrbitControls ref={controls} makeDefault enabled={!CAPTURE} autoRotate={PRESENT && !CAPTURE} autoRotateSpeed={0.35} enableDamping dampingFactor={0.12} maxDistance={260} minDistance={1.5} maxPolarAngle={Math.PI * 0.499 + 0.0} />;
 }
 
 function World({ run }: { run: Run }) {
@@ -161,7 +172,8 @@ export default function Scene({ run }: { run: Run }) {
   return (
     <Canvas
       camera={{ position: [-52, -66, 44], fov: 45, near: 0.1, far: 700, up: [0, 0, 1] }}
-      dpr={[1, 2]}
+      dpr={CANVAS_DPR}
+      frameloop={FRAMELOOP}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance", preserveDrawingBuffer: true }}
       onCreated={({ gl }) => {
         gl.localClippingEnabled = true;
