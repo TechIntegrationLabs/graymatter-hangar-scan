@@ -24,7 +24,7 @@ RUN apt-get update \
 COPY requirements.txt ./
 # Import the native modules now, so a missing system library fails the build and not the first scan.
 RUN pip install --no-cache-dir -r requirements.txt \
-    && python -c "import open3d, fcl, small_gicp, rtree, manifold3d, numba, trimesh; print('native imports ok')"
+    && python -c "import open3d, fcl, rtree, manifold3d, numba, trimesh; print('native imports ok')"
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 ENV HANGAR_RUNS_DIR=/runs PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

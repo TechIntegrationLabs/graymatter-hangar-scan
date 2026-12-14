@@ -4,3 +4,4 @@ hypothesis==6.173.2
 import-linter==2.17
 ruff
 httpx
+plyfile==1.1.5
