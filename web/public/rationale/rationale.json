@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-13T23:07:32Z",
+  "generated": "2026-12-14T00:20:15Z",
   "options": [
     {
       "id": "crane-cluster-rovers",
@@ -21,6 +21,32 @@
       "sources": [],
       "svg": "rationale/crane-cluster-rovers.svg",
       "measured": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7751650229953491,
+          "mission_min": 11.43,
+          "observable_pct": 0.9963639166912927,
+          "rms_mm": 0.5066224454042325,
+          "run": "rat_v1_box",
+          "run_id": "rat_v1_box-d2021ac0",
+          "sensors": 7,
+          "sensors_in_run": 7,
+          "wall_s": 252.391
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.812991,
+          "mission_min": 15.4,
+          "observable_pct": 0.9466136200800359,
+          "rms_mm": 0.5597129750184208,
+          "run": "rat_v1_machine",
+          "run_id": "rat_v1_machine-dd71bfda",
+          "sensors": 7,
+          "sensors_in_run": 7,
+          "wall_s": 562.475
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -121,6 +147,32 @@
       "sources": [],
       "svg": "rationale/catwalk-crane.svg",
       "measured": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.5801253887727882,
+          "mission_min": 15.08,
+          "observable_pct": 0.7458082255142553,
+          "rms_mm": 0.5433225910480289,
+          "run": "rat_v3_box",
+          "run_id": "rat_v3_box-5a6eada1",
+          "sensors": 5,
+          "sensors_in_run": 5,
+          "wall_s": 132.684
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7078176,
+          "mission_min": 15.34,
+          "observable_pct": 0.8241424102800091,
+          "rms_mm": 0.539940373282344,
+          "run": "rat_v3_machine",
+          "run_id": "rat_v3_machine-738c5180",
+          "sensors": 5,
+          "sensors_in_run": 5,
+          "wall_s": 301.152
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -160,6 +212,32 @@
       "sources": [],
       "svg": "rationale/fixed-grid.svg",
       "measured": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.0,
+          "mission_min": 1.66,
+          "observable_pct": 0.0,
+          "rms_mm": 0.0,
+          "run": "rat_v7_box",
+          "run_id": "rat_v7_box-7eb26e8b",
+          "sensors": 6,
+          "sensors_in_run": 6,
+          "wall_s": 146.105
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.0536992,
+          "mission_min": 1.71,
+          "observable_pct": 0.06252002353311237,
+          "rms_mm": 0.751008519813774,
+          "run": "rat_v7_machine",
+          "run_id": "rat_v7_machine-a960bf3a",
+          "sensors": 6,
+          "sensors_in_run": 6,
+          "wall_s": 135.161
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -201,6 +279,32 @@
       "sources": [],
       "svg": "rationale/rover-swarm.svg",
       "measured": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7754400227407197,
+          "mission_min": 8.66,
+          "observable_pct": 0.9968457298505736,
+          "rms_mm": 0.5136361362123537,
+          "run": "rat_v4_box",
+          "run_id": "rat_v4_box-ef054410",
+          "sensors": 4,
+          "sensors_in_run": 4,
+          "wall_s": 213.573
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7438162,
+          "mission_min": 9.04,
+          "observable_pct": 0.8663039616014166,
+          "rms_mm": 0.4880895016550654,
+          "run": "rat_v4_machine",
+          "run_id": "rat_v4_machine-e1e4a742",
+          "sensors": 4,
+          "sensors_in_run": 4,
+          "wall_s": 321.945
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -332,7 +436,21 @@
     "variant": "V0",
     "title": "Same fleet, positions from odometry and crane encoders only",
     "why_shown": "Shows what the survey spheres buy: with 15 mm of drift per stop the scans do not line up to 3 mm.",
-    "measured": null,
+    "measured": {
+      "vehicle": {
+        "audit_pass": false,
+        "collisions": 1,
+        "coverage_3mm": null,
+        "mission_min": 23.47,
+        "observable_pct": null,
+        "rms_mm": null,
+        "run": "rat_v0_vehicle",
+        "run_id": "rat_v0_vehicle-e5b49e0c",
+        "sensors": 7,
+        "sensors_in_run": null,
+        "wall_s": 2415.106
+      }
+    },
     "cost_usd": 1060283.8,
     "fleet": {
       "catwalk": 0,
@@ -367,7 +485,21 @@
         "rovers": 4
       },
       "label": "Final fleet, positions from odometry only",
-      "results": {},
+      "results": {
+        "vehicle": {
+          "audit_pass": false,
+          "collisions": 1,
+          "coverage_3mm": null,
+          "mission_min": 23.47,
+          "observable_pct": null,
+          "rms_mm": null,
+          "run": "rat_v0_vehicle",
+          "run_id": "rat_v0_vehicle-e5b49e0c",
+          "sensors": 7,
+          "sensors_in_run": null,
+          "wall_s": 2415.106
+        }
+      },
       "sensors": 7
     },
     "V1": {
@@ -381,6 +513,32 @@
       },
       "label": "Final fleet",
       "results": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7751650229953491,
+          "mission_min": 11.43,
+          "observable_pct": 0.9963639166912927,
+          "rms_mm": 0.5066224454042325,
+          "run": "rat_v1_box",
+          "run_id": "rat_v1_box-d2021ac0",
+          "sensors": 7,
+          "sensors_in_run": 7,
+          "wall_s": 252.391
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.812991,
+          "mission_min": 15.4,
+          "observable_pct": 0.9466136200800359,
+          "rms_mm": 0.5597129750184208,
+          "run": "rat_v1_machine",
+          "run_id": "rat_v1_machine-dd71bfda",
+          "sensors": 7,
+          "sensors_in_run": 7,
+          "wall_s": 562.475
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -408,6 +566,32 @@
       },
       "label": "Crane cluster plus 2 catwalk scanners",
       "results": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.5801253887727882,
+          "mission_min": 15.08,
+          "observable_pct": 0.7458082255142553,
+          "rms_mm": 0.5433225910480289,
+          "run": "rat_v3_box",
+          "run_id": "rat_v3_box-5a6eada1",
+          "sensors": 5,
+          "sensors_in_run": 5,
+          "wall_s": 132.684
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7078176,
+          "mission_min": 15.34,
+          "observable_pct": 0.8241424102800091,
+          "rms_mm": 0.539940373282344,
+          "run": "rat_v3_machine",
+          "run_id": "rat_v3_machine-738c5180",
+          "sensors": 5,
+          "sensors_in_run": 5,
+          "wall_s": 301.152
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -435,6 +619,32 @@
       },
       "label": "Rovers only, no crane",
       "results": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7754400227407197,
+          "mission_min": 8.66,
+          "observable_pct": 0.9968457298505736,
+          "rms_mm": 0.5136361362123537,
+          "run": "rat_v4_box",
+          "run_id": "rat_v4_box-ef054410",
+          "sensors": 4,
+          "sensors_in_run": 4,
+          "wall_s": 213.573
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7438162,
+          "mission_min": 9.04,
+          "observable_pct": 0.8663039616014166,
+          "rms_mm": 0.4880895016550654,
+          "run": "rat_v4_machine",
+          "run_id": "rat_v4_machine-e1e4a742",
+          "sensors": 4,
+          "sensors_in_run": 4,
+          "wall_s": 321.945
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -462,6 +672,32 @@
       },
       "label": "6 fixed catwalk scanners",
       "results": {
+        "box": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.0,
+          "mission_min": 1.66,
+          "observable_pct": 0.0,
+          "rms_mm": 0.0,
+          "run": "rat_v7_box",
+          "run_id": "rat_v7_box-7eb26e8b",
+          "sensors": 6,
+          "sensors_in_run": 6,
+          "wall_s": 146.105
+        },
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.0536992,
+          "mission_min": 1.71,
+          "observable_pct": 0.06252002353311237,
+          "rms_mm": 0.751008519813774,
+          "run": "rat_v7_machine",
+          "run_id": "rat_v7_machine-a960bf3a",
+          "sensors": 6,
+          "sensors_in_run": 6,
+          "wall_s": 135.161
+        },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
@@ -497,16 +733,7 @@
     }
   ],
   "warnings": [
-    "V1/box: run rat_v1_box skipped, no readable report (FileNotFoundError)",
-    "V1/machine: run rat_v1_machine skipped, no readable report (FileNotFoundError)",
-    "V4/box: run rat_v4_box skipped, no readable report (FileNotFoundError)",
-    "V4/machine: run rat_v4_machine skipped, no readable report (FileNotFoundError)",
-    "V3/box: run rat_v3_box skipped, no readable report (FileNotFoundError)",
-    "V3/machine: run rat_v3_machine skipped, no readable report (FileNotFoundError)",
-    "V7/box: run rat_v7_box skipped, no readable report (FileNotFoundError)",
-    "V7/machine: run rat_v7_machine skipped, no readable report (FileNotFoundError)",
     "V0/box: run rat_v0_box skipped, no readable report (FileNotFoundError)",
-    "V0/vehicle: run rat_v0_vehicle skipped, no readable report (FileNotFoundError)",
     "V0/machine: run rat_v0_machine skipped, no readable report (FileNotFoundError)"
   ]
 }

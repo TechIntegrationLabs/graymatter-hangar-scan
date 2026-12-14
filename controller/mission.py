@@ -174,7 +174,7 @@ class Mission:
             for b in r.battery:
                 self.soc[b.unit_id] = b.soc
             for s in r.safety:
-                ev = {"unit": s.unit_id, "t": s.t, "kind": s.kind, "message": s.message}
+                ev = {"unit": s.unit_id, "t": s.t, "event": s.kind, "message": s.message}
                 self.safety.append(ev)
                 self.emit("safety", **ev)
                 self.log(f"[safety] {ev}")

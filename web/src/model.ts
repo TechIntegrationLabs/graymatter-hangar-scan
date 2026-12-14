@@ -362,7 +362,7 @@ export function buildRun(replayIn: unknown, reportIn: unknown, name: string): Ru
     } else if (k === "capture") {
       planCaps.push(e);
     } else if (k === "safety") {
-      events.push({ t: num(e.t, t), kind: "safety", unit: evUnit(e), text: `${evUnit(e)} safety: ${String(e.message ?? e.kind ?? "")}` });
+      events.push({ t: num(e.t, t), kind: "safety", unit: evUnit(e), text: `${evUnit(e)} safety: ${String(e.message || e.event || "stop")}` });
     } else if (k === "resection_failed") {
       events.push({ t, kind: "info", text: `${evUnit(e)} resection failed${e.message ? `: ${e.message}` : ""}` });
     } else if (k === "finish") {
