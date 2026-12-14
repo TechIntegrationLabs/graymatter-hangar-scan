@@ -2,6 +2,35 @@
 
 Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
+## Sun 2026-12-13 17:30 (design comparison measured; safety-event crash fixed; site live)
+
+Default fleet is now 4 rovers + crane with 3 scanners (7 of 20 sensors), tagged `v-baseline`. Catwalk fixed scanners and an odometry-only pose mode are merged, both off by default, for comparison runs only.
+
+### Measured comparison (seed 1, one run each, coverage within 3 mm from `eval/`)
+
+| Variant | Run prefix | box | vehicle | machine | Mission min (box / vehicle / machine) | Hardware |
+|---|---|---|---|---|---|---|
+| Final fleet | `rat_v1_` | 77.5% | 78.4% | 81.3% | 11.4 / 21.7 / 15.4 | $1.06M |
+| Rovers only | `rat_v4_` | 77.5% | 57.3% | 74.4% | 8.7 / 8.1 / 9.0 | $573K |
+| Crane cluster + 2 catwalk | `rat_v3_` | 58.0% | 69.6% | 70.8% | 15.1 / 18.8 / 15.3 | $773K |
+| 6 catwalk scanners only | `rat_v7_` | 0.0% | 7.4% | 5.4% | 1.7 / 1.8 / 1.7 | $736K |
+
+All twelve: audit pass, 0 collisions, RMS 0.46 to 0.98 mm (catwalk-only box has no points).
+
+- Fixed scanners at 45 to 60 m cannot meet the 3 mm rule: almost every point fails the export accuracy cut. Same conclusion the earlier 8-head fixed network reached on the 787.
+- The crane adds nothing on a small low object (box: same coverage, 2.7 min slower) and a lot on tall ones (vehicle +21 points).
+- Open: the fleet prices at $1.06M against a competitive bar near $575K. Runs with 1 and 2 crane scanners (`rat_h1_*`, `rat_h2_*`) are in progress to price that trade.
+
+### Bug found by the odometry-only run
+`rat_v0_vehicle` drove two rovers into each other (dead reckoning only), and the bump crashed the controller: `Mission.call` passed the event's `kind` into `emit(kind, ...)` twice. Any safety event in any run would have done this. Fixed in 79539c9 with a regression test; the run is being repeated.
+
+### 787
+`b787_k` (honest timing, 7200 s budget) finished scanning at t = 122.4 min with 90.6% estimated; export, eval and audit still running. `b787_g` on the public site is the old optimistic-timing run and is replaced when `b787_k` lands.
+
+### Hosting
+https://hangar-scan-eight.vercel.app (static, results bundled); uploads go to this workstation through a tunnel. See `docs/HOSTING.md`.
+
+
 ## Sun 2026-12-13 05:30 (benchmark rerun in; 787 hang found and fixed; several scanners under the crane hook)
 
 All numbers come from stored run artifacts under the runs directory (run name in brackets). Seed 1.
