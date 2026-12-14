@@ -20,7 +20,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libgomp1 libspatialindex-dev
+      - name: System libraries Open3D loads
+        run: sudo apt-get update && xargs -a infra/apt-packages.txt sudo apt-get install -y --no-install-recommends
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: lint-imports
@@ -35,7 +36,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libgomp1 libspatialindex-dev
+      - name: System libraries Open3D loads
+        run: sudo apt-get update && xargs -a infra/apt-packages.txt sudo apt-get install -y --no-install-recommends
       - run: pip install -r requirements.txt
       - name: Make the procedural test objects
         run: python -m benchmarks.make_objects --out objects
