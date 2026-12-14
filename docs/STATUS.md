@@ -8,7 +8,7 @@ Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 - Coverage within 3 mm **94.43%** (94.47% of the observable surface); within 100 mm 99.63%.
 - RMS 0.554 mm over 0 to 100 mm; median 0.364 mm, p95 1.094 mm.
 - 176,245,005 points, 0.00% duplicates, median spacing 2.82 mm.
-- Mission 122.8 min simulated, wall clock 5 h 37 min (other jobs shared the CPU).
+- Mission 122.4 min simulated, wall clock 5 h 37 min (other jobs shared the CPU).
 - 139 stations, 2,836 captures, 0 collisions, audit pass.
 - Coverage against mission time (3 mm / 100 mm): 20 min 22.7% / 83.7%; 30 min 35.7% / 89.1%;
   45 min 57.1% / 94.4%; 60 min 69.9% / 96.3%; 90 min 85.3% / 98.7%; 120 min 94.0% / 99.6%.
@@ -17,9 +17,9 @@ Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
 ### Fixes since 17:30, then the freeze
 - **Discovery accepted sparse streaks of building returns** as part of the object. This was a
-  regression from my own speed-up of the clustering (the grid version had lost the density
-  test). Restored, with a test. Effect on the validation runs: near-wall part and thin plate
-  0 points outside the object (were 7,795 and more), thin plate 94.0% (was 91.0%), machine and
+  regression from our own speed-up of the clustering (the grid version had lost the density
+  test). Restored, with a test. Effect on the validation runs: near-wall part 0 points outside
+  the object (was 7,795 or more); thin plate 94.0% (was 91.0%), also 0 outside; machine and
   vehicle unchanged.
 - **Export drops clusters that hug the building**, as a second line of defence.
 - **Mission cap 2 h** by default (was 4 h).
@@ -50,7 +50,7 @@ which also redeploys the site if the tunnel address changes. See `docs/HOSTING.m
 ### Open for Will
 - Hardware is $1.06M against a sample-results mean near $575K. Two crane scanners measure the same
   as three on mid-size objects (about $900K) but are untested on the 787.
-- Mission time on the 787 is 122.8 min. It passes the sample-results mean coverage at 100 mm
+- Mission time on the 787 is 122.4 min. It passes the sample-results mean coverage at 100 mm
   (73.8%) before minute 20, and the write-up shows the whole curve.
 
 ## Sun 2026-12-13 17:30 (design comparison measured; safety-event crash fixed; site live)
