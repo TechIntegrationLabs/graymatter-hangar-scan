@@ -1,0 +1,77 @@
+name: linux
+# Proves the repository runs off the development machine: tests, one full scan from a clean
+# checkout, and the Docker image the README names as the canonical runtime.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libgomp1 libspatialindex-dev
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: lint-imports
+      - run: pytest -q -m "not slow" tests/unit tests/compliance
+
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libgomp1 libspatialindex-dev
+      - run: pip install -r requirements.txt
+      - name: Make the procedural test objects
+        run: python -m benchmarks.make_objects --out objects
+      - name: Full scan of a small part (same command a judge runs)
+        run: ./scan.sh objects/small_part_centre.stl --out ci_small_part --seed 1
+      - name: Check the PLY, the audit and the coverage
+        run: python -m tools.ci.check_run runs/ci_small_part --min-coverage 0.5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ci-small-part
+          path: |
+            runs/ci_small_part/report.json
+            runs/ci_small_part/eval/metrics.json
+            runs/ci_small_part/audit/audit.json
+            runs/ci_small_part/controller/console.log
+            runs/ci_small_part/controller/object_preview.ply
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f infra/Dockerfile -t hangar-scan .
+      - name: Make a test object with the image
+        run: |
+          mkdir -p objects runs && chmod 777 objects runs
+          docker run --rm -v "$PWD/objects:/objects" --entrypoint python hangar-scan -m benchmarks.make_objects --out /objects
+      - name: Scan it in the container
+        run: docker run --rm -v "$PWD/objects:/objects:ro" -v "$PWD/runs:/runs" hangar-scan /objects/thin_plate.stl --out ci_plate --seed 1
+      - name: Check the result
+        run: docker run --rm -v "$PWD/runs:/runs" --entrypoint python hangar-scan -m tools.ci.check_run /runs/ci_plate --min-coverage 0.5
+      - name: The upload service starts and serves the viewer
+        run: |
+          docker run -d --name api -p 8000:8000 -v "$PWD/runs:/runs" --entrypoint python hangar-scan -m uvicorn api.app:app --host 0.0.0.0 --port 8000
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/api/health && break; sleep 2; done
+          curl -fsS http://localhost:8000/api/health | grep -q '"viewer":true'
+          curl -fsS -o /dev/null http://localhost:8000/
+          docker rm -f api
