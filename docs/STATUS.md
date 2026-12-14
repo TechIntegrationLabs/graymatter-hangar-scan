@@ -2,6 +2,28 @@
 
 Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
+## Mon 2026-12-14 02:40 (all runs finished; submission files built; ready for hand-over)
+
+### Paired crane-count test on the 787 (same seed, pipeline identical to `v-full`)
+| Run | Crane scanners | Within 3 mm | Within 100 mm | RMS | Mission | Output points | Collisions | Audit |
+|---|---|---|---|---|---|---|---|---|
+| `b787_h2` | 2 | 93.44% | 99.49% | 0.544 mm | 122.2 min | 173,647,061 | 0 | pass |
+| `b787_final` | 3 | 94.77% | 99.54% | 0.552 mm | 122.4 min | 176,522,777 | 0 | pass |
+
+Both runs end at the two-hour mission cap. The third scanner buys 1.3 points of 3 mm coverage on an aircraft for $130,000; on the vehicle and the machine two and three are equal within noise. The default stays at three and the BOM write-up states the measured trade.
+
+### Coverage against mission time, `b787_final` (3 mm / 100 mm)
+45 min 56.3% / 94.8%; 60 min 68.8% / 96.4%; 90 min 86.1% / 98.6%; 120 min 93.9% / 99.5%; end 94.7% / 99.5%.
+
+### Submission files
+- `dist/BOM_F6RMWX.pdf`: 9 pages, built from `b787_final`, `vf_vehicle`, `vf_machine_under_hook`, `vf_thin_plate`, `vf_large_frame`, with the paired crane statement. Total $1,060,284, 7 of 20 sensors.
+- `dist/HangarScan_demo_F6RMWX.mp4`: 1920x1080, 30 fps, 103 s, 62 MB, rendered from `b787_final` and `vf_vehicle`; every number on screen is read from run files.
+- Public link https://hangar-scan-eight.vercel.app serves the viewer, eight featured frozen-code runs, the BOM PDF and the upload backend.
+- Linux CI (tests, scan, Docker) green on main.
+
+### Open for Will
+Repo visibility for the judges; keep this workstation on and logged in while judging runs (the upload backend lives here); cost and mission time against the sample system are stated in the write-up, not hidden.
+
 ## Mon 2026-12-14 01:25 (final 787 run on frozen code: 94.8% within 3 mm, audit pass, 0 collisions)
 
 ### 787, run `b787_final` (seed 1, default fleet, default settings, pipeline identical to `v-full`)
