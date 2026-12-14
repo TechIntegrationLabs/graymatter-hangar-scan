@@ -34,6 +34,13 @@ DEFAULTS = {
     "normal_knn": 16,
     "hangar_margin_m": 0.004,
     "hangar_margin_sigmas": 4.0,
+    # clusters that hug the building (catwalk rails, wall fittings and the edge returns around them)
+    "structure_filter": True,
+    "structure_reach_m": 0.25,      # a point this close to the building, above the floor band, hugs it
+    "structure_floor_band_m": 0.4,  # nothing below this height counts as hugging (objects stand on the floor)
+    "structure_fraction": 0.8,      # a cluster is building if this share of its points hug it
+    "structure_cell_m": 0.5,        # clustering cell
+    "structure_min_cell_points": 20,
     "roi_margin_m": 0.05,
     "shard_voxels": 2048,
     "incidence_tile_points": 20_000_000,
@@ -314,6 +321,90 @@ class _ShardBuffer:
     def load(self, k) -> np.ndarray:
         return np.fromfile(self._path(k), dtype=REC)
 
+_SUB = 5  # fine cells per clustering cell and axis
+_OFF = 1 << 20
+
+
+def _pack(ijk: np.ndarray) -> np.ndarray:
+    q = ijk.astype(np.int64) + _OFF
+    return (q[:, 0] << 42) | (q[:, 1] << 21) | q[:, 2]
+
+
+def _unpack(key: np.ndarray) -> np.ndarray:
+    m = (1 << 21) - 1
+    return np.column_stack([(key >> 42) & m, (key >> 21) & m, key & m]).astype(np.int64) - _OFF
+
+
+class StructureClusters:
+    """Finds clusters of kept points that lie along the building rather than on an object.
+
+    Counts points on a fine grid during the per-packet pass. Afterwards, connected groups of
+    occupied clustering cells in which most points are within `structure_reach_m` of the hangar
+    (and above the floor band) are marked as building. Uses only the hangar map and the points."""
+
+    def __init__(self, c: dict):
+        self.cell = float(c["structure_cell_m"])
+        self.fine = self.cell / _SUB
+        self.c = c
+        self._keys: list[np.ndarray] = []
+        self._cnt: list[np.ndarray] = []
+        self._rows = 0
+
+    def add(self, world: np.ndarray) -> None:
+        if len(world) == 0:
+            return
+        k, n = np.unique(_pack(np.floor(world / self.fine)), return_counts=True)
+        self._keys.append(k)
+        self._cnt.append(n)
+        self._rows += len(k)
+        if self._rows > 20_000_000:
+            self._reduce()
+
+    def _reduce(self):
+        if not self._keys:
+            return np.zeros(0, np.int64), np.zeros(0, np.int64)
+        k = np.concatenate(self._keys)
+        n = np.concatenate(self._cnt)
+        u, inv = np.unique(k, return_inverse=True)
+        tot = np.bincount(inv, weights=n, minlength=len(u)).astype(np.int64)
+        self._keys, self._cnt, self._rows = [u], [tot], len(u)
+        return u, tot
+
+    def building_cells(self, hangar) -> np.ndarray:
+        """Packed keys of the clustering cells that belong to building-hugging clusters."""
+        from scipy import ndimage
+
+        u, tot = self._reduce()
+        if len(u) == 0:
+            return np.zeros(0, np.int64)
+        fijk = _unpack(u)
+        centre = (fijk + 0.5) * self.fine
+        hug = np.zeros(len(u), bool)
+        above = centre[:, 2] > self.c["structure_floor_band_m"]
+        if above.any():
+            hug[above] = hangar.distance(centre[above]) < self.c["structure_reach_m"]
+        cijk = np.floor_divide(fijk, _SUB)
+        ck, inv = np.unique(_pack(cijk), return_inverse=True)
+        ctot = np.bincount(inv, weights=tot, minlength=len(ck))
+        chug = np.bincount(inv, weights=tot * hug, minlength=len(ck))
+        cc = _unpack(ck)
+        lo = cc.min(0)
+        occ = np.zeros(tuple(cc.max(0) - lo + 1), bool)
+        solid = ctot >= self.c["structure_min_cell_points"]
+        g = cc - lo
+        occ[g[solid, 0], g[solid, 1], g[solid, 2]] = True
+        lab, n = ndimage.label(occ, structure=np.ones((3, 3, 3), bool))
+        cl = lab[g[:, 0], g[:, 1], g[:, 2]]  # 0 for sparse cells, which are left alone
+        t = np.bincount(cl, weights=ctot, minlength=n + 1)
+        h = np.bincount(cl, weights=chug, minlength=n + 1)
+        bad = (h >= self.c["structure_fraction"] * np.maximum(t, 1)) & (np.arange(n + 1) > 0)
+        return ck[bad[cl]]
+
+    def keep(self, xyz: np.ndarray, building: np.ndarray) -> np.ndarray:
+        if len(building) == 0:
+            return np.ones(len(xyz), bool)
+        return ~np.isin(_pack(np.floor(xyz.astype(np.float64) / self.cell)), building)
+
 
 def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, roi=None) -> dict:
     c = dict(DEFAULTS)
@@ -329,7 +420,8 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
     vox, sv = float(c["voxel_m"]), int(c["shard_voxels"])
     shards = _ShardBuffer(out / "_shards", sv, vox, int(c["flush_rows"]))
     stats = {"input": 0, "after_mixed_sigma": 0, "after_roi": 0, "after_hangar": 0, "after_incidence": 0,
-             "after_keep_best": 0, "output": 0}
+             "after_keep_best": 0, "structure_cluster_points": 0, "output": 0}
+    clusters = StructureClusters(c) if c["structure_filter"] else None
 
     # ---------------------------------------------------------------- pass 1: per packet filters
     for pkt in store.iter_packets():
@@ -363,6 +455,8 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
         stats["after_incidence"] += len(idx)
         if len(idx) == 0:
             continue
+        if clusters is not None:
+            clusters.add(world)
         rec = np.empty(len(idx), REC)
         rec["xyz"] = world
         rec["sig"] = pkt.sigma[idx]
@@ -379,9 +473,14 @@ def export(store: RawPointStore, out_dir, cfg: dict | None = None, hangar=None, 
     contributing: set[int] = set()
     r = float(c["min_spacing_m"])
     borders: dict[tuple, np.ndarray] = {}
+    building = clusters.building_cells(hangar) if clusters is not None else np.zeros(0, np.int64)
     for k in sorted(shards.keys):
         rec = keep_best(shards.load(k), vox, sv)
         stats["after_keep_best"] += len(rec)
+        if len(building) and len(rec):
+            ok = clusters.keep(rec["xyz"], building)
+            stats["structure_cluster_points"] += int((~ok).sum())
+            rec = rec[ok]
         order = np.lexsort((rec["idx"], rec["pid"], rec["sig"]))
         rec = rec[order]
         pts = rec["xyz"].astype(np.float64)
