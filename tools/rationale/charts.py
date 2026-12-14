@@ -16,9 +16,14 @@ RESULTS = ROOT / "docs" / "rationale" / "results.json"
 OUT = ROOT / "web" / "public" / "rationale"
 
 W, H = 400, 320
+SH = 400  # scatter charts are taller so the many runs between 55 and 85 percent spread out
 BG, GRID, AXIS, TEXT, MUTED = "#0f1a2e", "#1f3050", "#8aa0bd", "#e2e8f0", "#8aa0bd"
-VARIANT_COLOR = {"V1": "#22d3ee", "V4": "#22c55e", "V3": "#3b82f6", "V7": "#f59e0b", "V0": "#94a3b8"}
-FALLBACK = ["#22d3ee", "#22c55e", "#3b82f6", "#f59e0b", "#94a3b8"]
+# The crane-scanner series (V1 three heads, H2 two, H1 one) uses cyan, light blue and light amber so the three
+# stay apart from each other and from V3 blue, V4 green and V7 amber. web/src/Rationale.tsx reads these from
+# rationale.json ("colors"), so the table swatches match the charts.
+VARIANT_COLOR = {"V1": "#22d3ee", "H2": "#93c5fd", "H1": "#fde68a", "V4": "#22c55e", "V3": "#3b82f6", "V7": "#f59e0b",
+                 "V0": "#94a3b8"}
+FALLBACK = ["#22d3ee", "#22c55e", "#3b82f6", "#f59e0b", "#94a3b8", "#93c5fd", "#fde68a"]
 OBJECTS = ["box", "vehicle", "machine"]
 FONT = 'font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif"'
 
@@ -52,6 +57,12 @@ def color_for(vid: str, order: list[str]) -> str:
     return VARIANT_COLOR.get(vid) or FALLBACK[order.index(vid) % len(FALLBACK)]
 
 
+def variant_colors(results: dict) -> dict[str, str]:
+    """Colour per measured variant, the same ones the charts use."""
+    order = sorted({p["variant"] for p in points(results)})
+    return {vid: color_for(vid, order) for vid in order}
+
+
 def frame(title: str, body: str, height: int = H) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {height}" width="{W}" height="{height}" {FONT} '
@@ -75,31 +86,58 @@ def marker(obj: str, x: float, y: float, color: str) -> str:
     return f'<circle cx="{f(x)}" cy="{f(y)}" r="5" fill="{color}"/>'
 
 
-def place_labels(labels: list[tuple[float, float, float, str, str]], top: float, bottom: float) -> list[str]:
-    """Point labels that do not overprint: a label that would collide with one already placed moves down
-    (or up near the axis) in 11 px steps. Points sharing an x value, such as one variant's objects at one
-    cost, get a readable stack instead of a smudge."""
-    step, char_w = 11.0, 5.6
-    placed: list[tuple[float, float, float]] = []  # (x left, x right, baseline y)
+def place_labels(marks: list[tuple[float, float, str]], area: tuple[float, float, float, float]) -> list[str]:
+    """Point labels that never sit on a marker or on another label.
+
+    marks: (marker x, marker y, text); area: (left, top, right, bottom) a label must stay inside. Each label tries
+    right of, left of, above and below its marker, then right and left again further up or down in 11 px steps with
+    a thin leader line back to the marker. Labels are placed in order of crowding, most crowded first, so a point
+    with free space nearby does not take the only slot a crowded neighbour has. If nothing fits, the label takes the
+    candidate with the least overlap."""
+    step, char_w, pad = 11.0, 5.6, 1.0
+    left, top, right, bottom = area
+    blocked = [(x - 6.5, y - 6.5, x + 6.5, y + 6.5) for x, y, _ in marks]  # every marker is an obstacle
     out = []
-    for x, px, y, anchor, text in sorted(labels, key=lambda q: (q[2], q[0])):
+
+    def overlap(r: tuple[float, float, float, float]) -> float:
+        tot = 0.0
+        for q in blocked:
+            w = min(r[2], q[2]) - max(r[0], q[0]) + pad
+            h = min(r[3], q[3]) - max(r[1], q[1]) + pad
+            if w > 0 and h > 0:
+                tot += w * h
+        return tot
+
+    def crowd(m: tuple[float, float, str]) -> int:
+        return -sum(1 for x, y, _ in marks if abs(x - m[0]) < 40 and abs(y - m[1]) < 22)
+
+    for px, py, text in sorted(marks, key=lambda m: (crowd(m), m[1], m[0])):
         w = char_w * len(text)
-        lx, rx = (x - w, x) if anchor == "end" else (x, x + w)
-
-        def hits(yy: float, lx: float = lx, rx: float = rx) -> bool:
-            return any(lx < r and rx > lft and abs(yy - py) < step for lft, r, py in placed)
-
-        yy = y
-        for k in range(1, 16):
-            if not hits(yy):
+        cands = [("start", px + 9, py + 4, False), ("end", px - 9, py + 4, False),
+                 ("middle", px, py - 10, False), ("middle", px, py + 17, False)]
+        for k in range(1, 13):
+            for dy in (-step * k, step * k):
+                cands += [("start", px + 9, py + 4 + dy, True), ("end", px - 9, py + 4 + dy, True)]
+        best = None
+        for anchor, x, base, lead in cands:
+            lx = x - w if anchor == "end" else x - w / 2 if anchor == "middle" else x
+            r = (lx, base - 9, lx + w, base + 2)
+            if r[0] < left or r[2] > right or r[1] < top or r[3] > bottom:
+                continue
+            ov = overlap(r)
+            if best is None or ov < best[0]:
+                best = (ov, anchor, x, base, lead, r)
+            if ov == 0:
                 break
-            down, up = y + step * k, y - step * k
-            yy = down if down <= bottom and not hits(down) else up if up >= top and not hits(up) else down
-        placed.append((lx, rx, yy))
-        if abs(yy - y) > step / 2:  # moved off its marker: a thin leader line keeps the pairing readable
-            out.append(f'<line x1="{f(px)}" y1="{f(y - 4)}" x2="{f(x)}" y2="{f(yy - 4)}" stroke="{MUTED}" '
-                       'stroke-width="0.75" opacity="0.7"/>')
-        out.append(f'<text x="{f(x)}" y="{f(yy)}" font-size="10" fill="{TEXT}" text-anchor="{anchor}">'
+        if best is None:  # no candidate inside the area at all: plain right-hand label
+            best = (0, "start", px + 9, py + 4, False, (px + 9, py - 5, px + 9 + w, py + 6))
+        _, anchor, x, base, lead, r = best
+        blocked.append(r)
+        if lead:
+            ex = r[0] - 1 if anchor == "start" else r[2] + 1
+            out.append(f'<line x1="{f(px + (5 if anchor == "start" else -5))}" y1="{f(py)}" x2="{f(ex)}" '
+                       f'y2="{f(base - 4)}" stroke="{MUTED}" stroke-width="0.75" opacity="0.7"/>')
+        out.append(f'<text x="{f(x)}" y="{f(base)}" font-size="10" fill="{TEXT}" text-anchor="{anchor}">'
                    f"{escape(text)}</text>")
     return out
 
@@ -109,7 +147,7 @@ def scatter(title: str, xlabel: str, pts: list[dict], xkey: str, xscale: float, 
     if not pts:
         return empty(title)
     order = sorted({p["variant"] for p in pts})
-    x0, x1, y0, y1 = 48, W - 18, 40, H - 80
+    x0, x1, y0, y1 = 48, W - 18, 40, SH - 80
     xmax = nice_max(max(p[xkey] for p in pts) / xscale)
     o = []
     for i in range(6):
@@ -127,28 +165,26 @@ def scatter(title: str, xlabel: str, pts: list[dict], xkey: str, xscale: float, 
              f"{escape(xlabel)}</text>")
     o.append(f'<text x="12" y="{f((y0 + y1) / 2)}" font-size="11" fill="{AXIS}" text-anchor="middle" '
              f'transform="rotate(-90 12 {f((y0 + y1) / 2)})">Coverage at 3 mm</text>')
-    labels: list[tuple[float, float, float, str, str]] = []  # (left, right, baseline y, anchor, text)
+    marks: list[tuple[float, float, str]] = []
     for p in sorted(pts, key=lambda q: (q["variant"], q["object"])):
         px = x0 + (x1 - x0) * (p[xkey] / xscale) / xmax
         py = y1 - (y1 - y0) * min(p["cov"], 100) / 100
         c = color_for(p["variant"], order)
         o.append(marker(p["object"], px, py, c))
-        anchor, dx = ("end", -9) if px > x1 - 50 else ("start", 9)
-        text = f'{p["variant"]} {p["object"]}'
-        labels.append((px + dx, px, py + 4, anchor, text))
-    o.extend(place_labels(labels, y0 + 4, y1 + 4))
+        marks.append((px, py, f'{p["variant"]} {p["object"]}'))
+    o.extend(place_labels(marks, (x0 + 2, y0 - 8, W - 4, y1 + 2)))
     # legend
     lx = 14
     for vid in order:
-        o.append(f'<rect x="{lx}" y="{H - 36}" width="10" height="10" fill="{color_for(vid, order)}"/>'
-                 f'<text x="{lx + 15}" y="{H - 27}" font-size="10" fill="{TEXT}">{escape(vid)}</text>')
+        o.append(f'<rect x="{lx}" y="{SH - 36}" width="10" height="10" fill="{color_for(vid, order)}"/>'
+                 f'<text x="{lx + 15}" y="{SH - 27}" font-size="10" fill="{TEXT}">{escape(vid)}</text>')
         lx += 46
     lx = 14
     for obj in OBJECTS:
-        o.append(marker(obj, lx + 5, H - 13, MUTED))
-        o.append(f'<text x="{lx + 15}" y="{H - 9}" font-size="10" fill="{TEXT}">{obj}</text>')
+        o.append(marker(obj, lx + 5, SH - 13, MUTED))
+        o.append(f'<text x="{lx + 15}" y="{SH - 9}" font-size="10" fill="{TEXT}">{obj}</text>')
         lx += 70
-    return frame(title, "".join(o))
+    return frame(title, "".join(o), SH)
 
 
 def bars(title: str, pts: list[dict]) -> str:

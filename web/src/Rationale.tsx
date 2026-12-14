@@ -17,6 +17,7 @@ interface Variant {
   label: string;
   cost_usd: number | null;
   sensors: number | null;
+  fleet?: { rovers?: number; crane?: number; crane_heads?: number; catwalk?: number } | null;
   results: Record<string, RunRec>;
 }
 interface Option {
@@ -41,6 +42,8 @@ interface Data {
   baseline_comparison: { variant: string; title: string; why_shown: string };
   also_considered: { title: string; reason: string }[];
   variants: Record<string, Variant>;
+  /** Variant colours used by the charts (tools/rationale/charts.py), absent in data built before they existed. */
+  colors?: Record<string, string>;
   charts: { file: string; title: string; src: string }[];
 }
 
@@ -70,6 +73,17 @@ function sharedObjects(d: Data, variants: string[]): string[] {
   return OBJECTS.filter((o) => variants.every((v) => rec(d, v, o)));
 }
 const join = (xs: string[]) => xs.join("; ");
+
+// Table order: the final fleet, then its crane-scanner variants, then the other fleets; anything new goes last.
+const VARIANT_ORDER = ["V1", "H2", "H1", "V4", "V3", "V7", "V0"];
+const variantIds = (d: Data) =>
+  Object.keys(d.variants).sort((a, b) => {
+    const ia = VARIANT_ORDER.indexOf(a), ib = VARIANT_ORDER.indexOf(b);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+  });
+// Same palette as tools/rationale/charts.py, for rationale.json files written before "colors" was added.
+const COLOR_FALLBACK: Record<string, string> = { V1: "#22d3ee", H2: "#93c5fd", H1: "#fde68a", V4: "#22c55e", V3: "#3b82f6", V7: "#f59e0b", V0: "#94a3b8" };
+const variantColor = (d: Data, vid: string) => d.colors?.[vid] ?? COLOR_FALLBACK[vid] ?? "#94a3b8";
 
 // ---- small pieces
 function useData() {
@@ -158,7 +172,8 @@ function Card({ o }: { o: Option }) {
 
 function CompareTable({ d }: { d: Data }) {
   const rows: { vid: string; v: Variant; obj: string; r: RunRec }[] = [];
-  for (const [vid, v] of Object.entries(d.variants)) {
+  for (const vid of variantIds(d)) {
+    const v = d.variants[vid];
     for (const obj of OBJECTS) {
       const r = v.results?.[obj];
       if (r) rows.push({ vid, v, obj, r });
@@ -179,7 +194,7 @@ function CompareTable({ d }: { d: Data }) {
         <tbody>
           {rows.map(({ vid, v, obj, r }) => (
             <tr key={`${vid}-${obj}`}>
-              <td><b>{vid}</b> <span className="dim">{v.label}</span></td>
+              <td><i className="rat-sw" style={{ background: variantColor(d, vid) }} aria-hidden="true" /><b>{vid}</b> <span className="dim">{v.label}</span></td>
               <td>{obj}</td>
               <td>{pct(r.coverage_3mm)}</td>
               <td>{pct(r.observable_pct)}</td>
@@ -196,6 +211,49 @@ function CompareTable({ d }: { d: Data }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * "How many scanners under the hook": for each object where the final fleet (V1) and its two- and one-scanner
+ * variants (H2, H1) all have a run, one line with coverage, mission time and hardware cost per scanner count.
+ * The scanner count is read from each variant's fleet. Nothing renders until all three runs exist for an object.
+ */
+const HEAD_VARIANTS = ["H1", "H2", "V1"];
+function HeadCount({ d }: { d: Data }) {
+  const heads = (vid: string) => d.variants[vid]?.fleet?.crane_heads;
+  if (!HEAD_VARIANTS.every((v) => isNum(heads(v)))) return null;
+  const vids = [...HEAD_VARIANTS].sort((a, b) => heads(a)! - heads(b)!);
+  const objs = sharedObjects(d, vids);
+  if (objs.length === 0) return null;
+  const rovers = vids.map((v) => d.variants[v].fleet?.rovers);
+  const sameRovers = isNum(rovers[0]) && rovers.every((r) => r === rovers[0]) ? rovers[0] : null;
+  return (
+    <section aria-labelledby="rat-heads" className="rat-heads">
+      <h2 id="rat-heads">How many scanners under the hook</h2>
+      {sameRovers !== null && (
+        <p className="rat-note">The same {sameRovers} rovers in every run. Only the number of scanners on the crane beam changes.</p>
+      )}
+      <ul className="rat-heads-list">
+        {objs.map((o) => (
+          <li key={o}>
+            <b>{o}</b>
+            <span className="rat-heads-row">
+              {vids.map((v) => {
+                const r = rec(d, v, o)!;
+                const n = heads(v)!;
+                return (
+                  <span key={v} className="rat-head">
+                    <i className="rat-sw" style={{ background: variantColor(d, v) }} aria-hidden="true" />
+                    {n} {n === 1 ? "scanner" : "scanners"} ({v}): <b>{pct(r.coverage_3mm)}</b> in {minTxt(r.mission_min)} for {money(d.variants[v].cost_usd)}
+                  </span>
+                );
+              })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -296,6 +354,7 @@ export default function Rationale() {
               <p className="rat-note">Every number here comes from a finished run, read from its stored report, evaluation and audit files.</p>
               <CompareTable d={data} />
             </section>
+            <HeadCount d={data} />
             <section aria-labelledby="rat-charts">
               <h2 id="rat-charts">Charts</h2>
               <div className="rat-charts">

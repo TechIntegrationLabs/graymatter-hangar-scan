@@ -49,6 +49,7 @@ def merge(options: dict, results: dict, now: str) -> dict:
         "baseline_comparison": base,
         "also_considered": options["also_considered"],
         "variants": variants,
+        "colors": charts.variant_colors(results),
         "charts": [{**c, "src": f"rationale/{c['file']}"} for c in CHARTS],
         "warnings": results.get("warnings") or [],
     }
