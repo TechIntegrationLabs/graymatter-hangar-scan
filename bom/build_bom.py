@@ -195,7 +195,13 @@ def read_run(runs_dir: Path, run_id: str) -> dict:
     rovers = sum(1 for s in sensors_used if "(rover_" in s)
     crane = sum(1 for s in sensors_used if "(crane_" in s)
     catwalk = sum(1 for s in sensors_used if "(fixed_" in s)
+    curve = []
+    cp = rdir / "eval" / "coverage_curve.json"
+    if cp.exists():
+        curve = json.loads(cp.read_text(encoding="utf-8")).get("rows") or []
     return {
+        "curve": curve,
+        "crane_scanners": crane,
         "run_id": rep.get("run_id", run_id),
         "object": rep.get("object", "unknown"),
         "rovers": rovers,
@@ -240,10 +246,27 @@ def fmt_fleet(r: dict) -> str:
     if r["rovers"]:
         parts.append(f"{r['rovers']} rover" + ("s" if r["rovers"] != 1 else ""))
     if r["crane"]:
-        parts.append("crane")
+        parts.append(f"crane with {r['crane']} scanner" + ("s" if r["crane"] != 1 else ""))
     if r.get("catwalk"):
         parts.append(f"{r['catwalk']} catwalk")
     return " + ".join(parts) or "n/a"
+
+
+RATIONALE_ORDER = ["V1", "H2", "H1", "V4", "V3", "V7", "V0"]
+
+
+def _curve_marks(rows: list[dict], minutes=(30, 45, 60, 90)) -> str:
+    """Coverage at a few fixed mission times and at the end, from eval/coverage_curve.json rows."""
+    if not rows:
+        return ""
+    out = []
+    for m in minutes:
+        near = min(rows, key=lambda r: abs(float(r["t_min"]) - m))
+        if abs(float(near["t_min"]) - m) <= 1.0 and near is not rows[-1]:
+            out.append(f"{fmt_pct(near['coverage_3mm'])} at {m} min")
+    last = rows[-1]
+    out.append(f"{fmt_pct(last['coverage_3mm'])} at {float(last['t_min']):.0f} min")
+    return ", ".join(out)
 
 
 # ---------------------------------------------------------------------------- PDF
@@ -362,10 +385,12 @@ class Builder:
                 names[i.make_model] = names.get(i.make_model, 0) + i.qty * i.sensors
         sens = ", ".join(f"{n} x {m}" for m, n in names.items())
         fixed = (f"{c.catwalk} fixed scanners on posts on the existing catwalks, and " if c.catwalk else "and ")
+        heads = c.crane * int(load_fleet().get("crane_heads", 1) or 1)
         return self.P(
-            f"<b>Fleet.</b> {c.rovers} AgileX Ranger Mini 3.0 rovers, each carrying one scanner on a fixed mast, "
-            f"{fixed}"
-            f"{c.crane} scanner hung from the existing hangar crane (the crane is existing infrastructure; only an "
+            f"<b>Fleet.</b> {c.rovers} AgileX Ranger Mini 3.0 rovers, each carrying one scanner (a 1.6 m mast on "
+            f"every other rover, a 0.65 m low mount on the rest), {fixed}"
+            f"{heads} scanner{'s' if heads != 1 else ''} hung under the hook of the existing hangar crane "
+            f"(the crane is existing infrastructure; only an "
             f"automation and anti-sway retrofit is priced). Perception sensors counted against the limit of "
             f"{SENSOR_LIMIT}: {sensor_count(c.items)} ({xml_escape(sens)}). The {c.spheres} passive survey spheres "
             "are not sensors and are listed as targets."
@@ -480,7 +505,61 @@ class Builder:
                     f"Output cloud: {fmt_int(r['points'])} points.", "bullet")
                 bp.bulletText = "\u2022"
                 out.append(bp)
+            marks = _curve_marks(r.get("curve") or [])
+            if marks:
+                cp = self.P(
+                    f"{xml_escape(str(r['object']))}, true coverage within 3 mm against simulated mission time "
+                    f"(points measured by each time, evaluated after the run): {marks}.", "bullet")
+                cp.bulletText = "\u2022"
+                out.append(cp)
         return out
+
+    def rationale_table(self) -> list:
+        """Measured design comparison, read from docs/rationale/results.json (built from stored runs)."""
+        path = ROOT / "docs" / "rationale" / "results.json"
+        if not path.exists():
+            return [self.P("The measured comparison is in docs/rationale/README.md in the repository.")]
+        variants = json.loads(path.read_text(encoding="utf-8")).get("variants") or {}
+        order = [v for v in RATIONALE_ORDER if v in variants] + sorted(set(variants) - set(RATIONALE_ORDER))
+        objects = [o for o in ("box", "vehicle", "machine")
+                   if any(o in (variants[v].get("results") or {}) for v in order)]
+        if not objects:
+            return [self.P("The measured comparison is in docs/rationale/README.md in the repository.")]
+        hdr = ["VARIANT", "SENSORS", "HARDWARE"] + [f"{o.upper()}: COVERAGE 3 mm, MISSION TIME" for o in objects]
+        rows = [[self.P(h, "hdr") for h in hdr]]
+        for v in order:
+            x = variants[v]
+            res = x.get("results") or {}
+            if not res:
+                continue
+            cells = [self.P(xml_escape(str(x.get("label", v))), "cell"), self.P(fmt_int(x.get("sensors")), "cell"),
+                     self.P(money(float(x.get("cost_usd") or 0)), "cell")]
+            for o in objects:
+                r = res.get(o)
+                if not r:
+                    cells.append(self.P("not run", "cell"))
+                    continue
+                txt = f"{fmt_pct(r.get('coverage_3mm'))}, {fmt_num(r.get('mission_min'), 1)} min"
+                if r.get("collisions"):
+                    txt += f", {int(r['collisions'])} collision" + ("s" if r["collisions"] != 1 else "")
+                if r.get("audit_pass") is False:
+                    txt += ", audit not passed"
+                cells.append(self.P(txt, "cell"))
+            rows.append(cells)
+        n = len(objects)
+        widths = [70 * mm, 18 * mm, 28 * mm] + [(273 - 116) / n * mm] * n
+        t = Table(rows, colWidths=widths, repeatRows=1)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), C_DARK),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.25, C_RULE),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        note = self.P(
+            "One run per cell, seed 1, same code and settings for every variant. Coverage is true coverage "
+            "within 3 mm from the evaluator. Hardware is the BOM point total for that fleet, shared items included.")
+        return [t, Spacer(1, 1.5 * mm), note]
 
     # ---- write-up markdown
     def substitutions(self) -> dict:
@@ -488,6 +567,7 @@ class Builder:
         return {
             "rovers": str(c.rovers),
             "crane": str(c.crane),
+            "crane_scanners": str(c.crane * int(load_fleet().get("crane_heads", 1))),
             "n_spheres": str(c.spheres),
             "sensor_count": str(sensor_count(c.items)),
             "grand_total": money(totals(c.items)[0]),
@@ -534,6 +614,10 @@ class Builder:
             elif ln.strip() == "{{results_table}}":
                 flush()
                 flow += self.results_table()
+                flow.append(Spacer(1, 2 * mm))
+            elif ln.strip() == "{{rationale_table}}":
+                flush()
+                flow += self.rationale_table()
                 flow.append(Spacer(1, 2 * mm))
             elif ln.strip() == "{{results_notes}}":
                 flush()

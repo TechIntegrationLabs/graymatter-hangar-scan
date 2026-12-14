@@ -1,8 +1,20 @@
 # System write-up
 
+## Why this fleet
+
+A ground-truth point counts as covered only if an output point lies within 3 mm of it. That makes the position error of each single point the thing to design around, more than range or point count. We listed ten ways to carry and locate the scanners, built the ones our simulator could run, and measured them on the same three objects with the same code. The other options have an error-budget estimate and a reason. All ten, with a diagram each, are on the Design tab of the viewer and in `docs/rationale/README.md`.
+
+{{rationale_table}}
+
+- Scanner pose from wheel odometry and crane encoders alone does not survive the 3 mm rule. The odometry row is the same fleet with the survey spheres switched off.
+- Fixed scanners on the catwalks are 45 to 60 m from an object on the floor. At that range nearly every point is outside the accuracy the export accepts, so a fixed network measures almost nothing within 3 mm.
+- Rovers alone match the full fleet on a low object and fall well behind on a tall one, because a mast on the floor sees upper surfaces only at a grazing angle. The hangar crane is already there, so the overhead view costs scanners and a retrofit, not a new machine.
+- The crane and catwalk scanners without rovers lose the sides near the floor and every underside.
+- One, two and three scanners under the hook give the same coverage on the mid-size objects, and two is as fast as three there. The third is carried for aircraft-size objects, where the crane works for most of the mission. That choice rests on the log of the 787 run, not on a paired test, and dropping to two scanners is the first cost reduction we would try.
+
 ## Architecture
 
-The idea is to track the sensor, not the robot. {{n_spheres}} passive survey spheres (145 mm) are mounted on wall standoffs at four heights and surveyed once. Every scan station finds its own pose by resecting on those spheres with the scanner itself, so robot odometry never positions a point. The fleet is {{rovers}} AgileX Ranger Mini 3.0 rovers, each carrying one Leica RTC500 terrestrial laser scanner on a fixed mast (optical centre 1.6 m), plus one Leica RTC700 hung inverted 0.9 m below the hook block of the hangar's existing overhead crane. That is {{sensor_count}} perception sensors against the limit of 20. The spheres are passive and are not counted.
+The idea is to track the sensor, not the robot. {{n_spheres}} passive survey spheres (145 mm) are mounted on wall standoffs at four heights and surveyed once. Every scan station finds its own pose by resecting on those spheres with the scanner itself, so robot odometry never positions a point. The fleet is {{rovers}} AgileX Ranger Mini 3.0 rovers, each carrying one Leica RTC500 terrestrial laser scanner, plus {{crane_scanners}} Leica RTC700 scanners hung inverted on a short spreader beam under the hook block of the hangar's existing overhead crane, 0.6 m apart. The rovers alternate between two scanner mounts: a 1.6 m mast, and a low riser that puts the optical centre at 0.65 m so the rover can drive under a raised object and look up. That is {{sensor_count}} perception sensors against the limit of 20. The spheres are passive and are not counted.
 
 The software is split in two processes that only talk through frozen message contracts. The simulator owns the ground truth: it ray-casts the scanners against the object and the hangar, adds noise, and returns measurement packets. The controller sees only those packets, the public hangar model and its own estimates. A field denylist in the codec and an import boundary check keep poses, normals, face ids and coverage on the simulator side.
 
@@ -22,11 +34,11 @@ At each station the scanner is pointed at up to 96 survey spheres, chosen so tha
 
 ## Registration and merge
 
-There is no cloud-to-cloud registration step that can fail. Every station is already in the surveyed hangar frame by construction, so scans from different rovers and from the crane line up as far as the resection and survey allow. The merge is a filter followed by selection. The filter removes mixed pixels, points with a large predicted sigma, grazing incidence, points outside the region of interest, and points too close to a hangar surface. Selection keeps the best real measurement in each 1.5 mm cell, then thins to a 2.2 mm minimum spacing in best-first order, so every dropped point has a kept point within 2.2 mm and the density is even. There is no meshing, no averaging and no synthetic point.
+There is no cloud-to-cloud registration step that can fail. Every station is already in the surveyed hangar frame by construction, so scans from different rovers and from the crane line up as far as the resection and survey allow. The merge is a filter followed by selection. The filter removes mixed pixels, points with a large predicted sigma, grazing incidence, points outside the region of interest, and points too close to a hangar surface. Clusters of points that run along the building, such as returns around catwalk rails, are also left out: a connected cluster is dropped when most of its points lie within 0.25 m of the hangar model and above the floor. Selection keeps the best real measurement in each 1.5 mm cell, then thins to a 2.2 mm minimum spacing in best-first order, so every dropped point has a kept point within 2.2 mm and the density is even. There is no meshing, no averaging and no synthetic point.
 
 ## Hardware reasoning
 
-Terrestrial laser scanners were chosen because the 3 mm criterion is hard for anything else. A scanner at a standoff of 2 to 7 m has sub-millimetre range noise, and the RTC series can detect and measure targets to 75 m, which is what the resection needs. Putting them on cheap rovers keeps the platform cost small next to the scanner cost. The crane carries one more scanner over the top of the object, where a rover mast sees only grazing angles. The crane is existing infrastructure; only an automation and anti-sway retrofit is priced.
+Terrestrial laser scanners were chosen because the 3 mm criterion is hard for anything else. A scanner at a standoff of 2 to 7 m has sub-millimetre range noise, and the RTC series can detect and measure targets to 75 m, which is what the resection needs. Putting them on cheap rovers keeps the platform cost small next to the scanner cost. The crane carries {{crane_scanners}} more scanners over the top of the object, where a rover mast sees only grazing angles. Hanging them side by side lets one crane stop serve several scan windows at once, and in the 787 runs the crane with a single scanner set the length of the mission. The crane is existing infrastructure; only an automation and anti-sway retrofit is priced.
 
 Passive spheres were chosen over active beacons or a tracker because they cost little, need no power, and do not use a sensor slot. A one-time tracker survey sets their positions.
 
@@ -49,6 +61,12 @@ The controller reads only the public hangar model, measurement packets and its o
 
 {{results_notes}}
 
+## Next phase
+
+- A mirror cart for the lowest undersides. A flat first-surface mirror on a 10 cm cart, with survey spheres at its corners, lets a rover scanner measure a floor pan that no rover fits under. The audit would need to understand reflected points, so it was left out of this build.
+- Two scanners under the hook instead of three, if a paired test on the 787 shows the mission time holds.
+- A second pair of low rovers for aircraft. In the 787 run the two mast rovers ran out of useful work well before the end, and the two low rovers finished the underside alone.
+
 ## Limits and caveats
 
 - Undersides of objects that rest on the floor cannot be seen by any sensor. Coverage over the observable surface is reported next to total coverage so this limit is visible.
@@ -58,4 +76,6 @@ The controller reads only the public hangar model, measurement packets and its o
 - Scan times for partial windows are derived from the datasheet full-dome time and the mirror geometry. Leica does not publish window scan times for the RTC series.
 - The scanners under the crane hook hang 0.6 m apart. Their bodies are not modelled as obstacles to each other's rays. A neighbour sits within about 11 degrees of the horizontal, and the crane only scans surfaces well below that.
 - The 0.5 mm sphere survey accuracy is assumed. A weaker survey would add directly to the position error.
+- The mission stops at a cap of two hours of simulated time if the planner has not finished by then. The 787 run ends at that cap with coverage still rising slowly; the coverage against time figures are listed under the results table.
+- The hardware total is above the organisers' sample system. The scanners are most of it, as the BOM lines show, and the write-up above names the first reduction we would test.
 - The run time shown is simulated mission time. The wall-clock figure is the time this simulation needed on one workstation.
