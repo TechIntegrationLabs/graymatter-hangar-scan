@@ -19,7 +19,7 @@ WORKDIR /app
 # Open3D needs libGL and libEGL even with no display; the list is shared with the CI workflow
 COPY infra/apt-packages.txt /tmp/apt-packages.txt
 RUN apt-get update \
-    && xargs -a /tmp/apt-packages.txt apt-get install -y --no-install-recommends \
+    && tr -d '\r' < /tmp/apt-packages.txt | xargs apt-get install -y --no-install-recommends \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
