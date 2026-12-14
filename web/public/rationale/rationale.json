@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-14T00:20:15Z",
+  "generated": "2026-12-14T07:21:20Z",
   "options": [
     {
       "id": "crane-cluster-rovers",
@@ -28,11 +28,11 @@
           "mission_min": 11.43,
           "observable_pct": 0.9963639166912927,
           "rms_mm": 0.5066224454042325,
-          "run": "rat_v1_box",
-          "run_id": "rat_v1_box-d2021ac0",
+          "run": "rz_v1_box",
+          "run_id": "rz_v1_box-17bfaf76",
           "sensors": 7,
           "sensors_in_run": 7,
-          "wall_s": 252.391
+          "wall_s": 358.051
         },
         "machine": {
           "audit_pass": true,
@@ -41,11 +41,11 @@
           "mission_min": 15.4,
           "observable_pct": 0.9466136200800359,
           "rms_mm": 0.5597129750184208,
-          "run": "rat_v1_machine",
-          "run_id": "rat_v1_machine-dd71bfda",
+          "run": "vf_machine_under_hook",
+          "run_id": "vf_machine_under_hook-4dd9a4f4",
           "sensors": 7,
           "sensors_in_run": 7,
-          "wall_s": 562.475
+          "wall_s": 640.237
         },
         "vehicle": {
           "audit_pass": true,
@@ -54,11 +54,11 @@
           "mission_min": 21.71,
           "observable_pct": 0.786712533862108,
           "rms_mm": 0.6599516831103472,
-          "run": "rat_v1_vehicle",
-          "run_id": "rat_v1_vehicle-f9dc07af",
+          "run": "vf_vehicle",
+          "run_id": "vf_vehicle-a784f177",
           "sensors": 7,
           "sensors_in_run": 7,
-          "wall_s": 815.017
+          "wall_s": 1144.063
         }
       },
       "cost_usd": 1060283.8,
@@ -68,7 +68,7 @@
         "crane_heads": 3,
         "rovers": 4
       },
-      "variant_label": "Final fleet"
+      "variant_label": "Final fleet: 4 rovers, 3 crane scanners"
     },
     {
       "id": "mirror-carts",
@@ -150,15 +150,15 @@
         "box": {
           "audit_pass": true,
           "collisions": 0,
-          "coverage_3mm": 0.5801253887727882,
-          "mission_min": 15.08,
-          "observable_pct": 0.7458082255142553,
-          "rms_mm": 0.5433225910480289,
-          "run": "rat_v3_box",
-          "run_id": "rat_v3_box-5a6eada1",
+          "coverage_3mm": 0.5712994710190084,
+          "mission_min": 15.87,
+          "observable_pct": 0.7340519844277987,
+          "rms_mm": 0.5151869669130834,
+          "run": "rz_v3_box",
+          "run_id": "rz_v3_box-cc8f29e5",
           "sensors": 5,
           "sensors_in_run": 5,
-          "wall_s": 132.684
+          "wall_s": 136.319
         },
         "machine": {
           "audit_pass": true,
@@ -167,24 +167,24 @@
           "mission_min": 15.34,
           "observable_pct": 0.8241424102800091,
           "rms_mm": 0.539940373282344,
-          "run": "rat_v3_machine",
-          "run_id": "rat_v3_machine-738c5180",
+          "run": "rz_v3_machine",
+          "run_id": "rz_v3_machine-ecaea522",
           "sensors": 5,
           "sensors_in_run": 5,
-          "wall_s": 301.152
+          "wall_s": 327.165
         },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
-          "coverage_3mm": 0.6957832,
-          "mission_min": 18.75,
-          "observable_pct": 0.6981978598647018,
-          "rms_mm": 0.4616089211902887,
-          "run": "rat_v3_vehicle",
-          "run_id": "rat_v3_vehicle-25ab045e",
+          "coverage_3mm": 0.696896,
+          "mission_min": 18.86,
+          "observable_pct": 0.6993245104077473,
+          "rms_mm": 0.45418479123027244,
+          "run": "rz_v3_vehicle",
+          "run_id": "rz_v3_vehicle-b62a4d51",
           "sensors": 5,
           "sensors_in_run": 5,
-          "wall_s": 726.574
+          "wall_s": 524.815
         }
       },
       "cost_usd": 773300.0,
@@ -219,24 +219,24 @@
           "mission_min": 1.66,
           "observable_pct": 0.0,
           "rms_mm": 0.0,
-          "run": "rat_v7_box",
-          "run_id": "rat_v7_box-7eb26e8b",
+          "run": "rz_v7_box",
+          "run_id": "rz_v7_box-cf20a645",
           "sensors": 6,
           "sensors_in_run": 6,
-          "wall_s": 146.105
+          "wall_s": 129.623
         },
         "machine": {
           "audit_pass": true,
           "collisions": 0,
-          "coverage_3mm": 0.0536992,
+          "coverage_3mm": 0.0536994,
           "mission_min": 1.71,
           "observable_pct": 0.06252002353311237,
-          "rms_mm": 0.751008519813774,
-          "run": "rat_v7_machine",
-          "run_id": "rat_v7_machine-a960bf3a",
+          "rms_mm": 0.751008515779789,
+          "run": "rz_v7_machine",
+          "run_id": "rz_v7_machine-8490421b",
           "sensors": 6,
           "sensors_in_run": 6,
-          "wall_s": 135.161
+          "wall_s": 150.578
         },
         "vehicle": {
           "audit_pass": true,
@@ -245,11 +245,11 @@
           "mission_min": 1.84,
           "observable_pct": 0.07503993350258129,
           "rms_mm": 0.9764221935986395,
-          "run": "rat_v7_vehicle",
-          "run_id": "rat_v7_vehicle-3bb077f7",
+          "run": "rz_v7_vehicle",
+          "run_id": "rz_v7_vehicle-be7bac2f",
           "sensors": 6,
           "sensors_in_run": 6,
-          "wall_s": 214.958
+          "wall_s": 169.999
         }
       },
       "cost_usd": 735800.0,
@@ -286,11 +286,11 @@
           "mission_min": 8.66,
           "observable_pct": 0.9968457298505736,
           "rms_mm": 0.5136361362123537,
-          "run": "rat_v4_box",
-          "run_id": "rat_v4_box-ef054410",
+          "run": "rz_v4_box",
+          "run_id": "rz_v4_box-c7a5e4c2",
           "sensors": 4,
           "sensors_in_run": 4,
-          "wall_s": 213.573
+          "wall_s": 192.019
         },
         "machine": {
           "audit_pass": true,
@@ -299,11 +299,11 @@
           "mission_min": 9.04,
           "observable_pct": 0.8663039616014166,
           "rms_mm": 0.4880895016550654,
-          "run": "rat_v4_machine",
-          "run_id": "rat_v4_machine-e1e4a742",
+          "run": "rz_v4_machine",
+          "run_id": "rz_v4_machine-cdd73b33",
           "sensors": 4,
           "sensors_in_run": 4,
-          "wall_s": 321.945
+          "wall_s": 342.549
         },
         "vehicle": {
           "audit_pass": true,
@@ -312,11 +312,11 @@
           "mission_min": 8.09,
           "observable_pct": 0.5746969310039207,
           "rms_mm": 0.6165739929557751,
-          "run": "rat_v4_vehicle",
-          "run_id": "rat_v4_vehicle-d7fac73d",
+          "run": "rz_v4_vehicle",
+          "run_id": "rz_v4_vehicle-d7d22bc2",
           "sensors": 4,
           "sensors_in_run": 4,
-          "wall_s": 418.771
+          "wall_s": 414.529
         }
       },
       "cost_usd": 572783.8,
@@ -438,17 +438,17 @@
     "why_shown": "Shows what the survey spheres buy: with 15 mm of drift per stop the scans do not line up to 3 mm.",
     "measured": {
       "vehicle": {
-        "audit_pass": false,
-        "collisions": 1,
-        "coverage_3mm": null,
-        "mission_min": 23.47,
-        "observable_pct": null,
-        "rms_mm": null,
-        "run": "rat_v0_vehicle",
-        "run_id": "rat_v0_vehicle-e5b49e0c",
+        "audit_pass": true,
+        "collisions": 0,
+        "coverage_3mm": 0.0353646,
+        "mission_min": 28.8,
+        "observable_pct": 0.035171526286009,
+        "rms_mm": 27.687408673817888,
+        "run": "rz_v0_vehicle",
+        "run_id": "rz_v0_vehicle-ccb9e599",
         "sensors": 7,
-        "sensors_in_run": null,
-        "wall_s": 2415.106
+        "sensors_in_run": 7,
+        "wall_s": 6681.826
       }
     },
     "cost_usd": 1060283.8,
@@ -458,7 +458,7 @@
       "crane_heads": 3,
       "rovers": 4
     },
-    "variant_label": "Final fleet, positions from odometry only"
+    "variant_label": "Final fleet, positions from odometry only (mission capped at 25 min)"
   },
   "also_considered": [
     {
@@ -475,6 +475,86 @@
     }
   ],
   "variants": {
+    "H1": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 800283.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 1,
+        "crane_heads": 1,
+        "rovers": 4
+      },
+      "label": "4 rovers, 1 crane scanner",
+      "results": {
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.8135924,
+          "mission_min": 16.5,
+          "observable_pct": 0.9472252480005592,
+          "rms_mm": 0.5561399953311831,
+          "run": "rz_h1_machine",
+          "run_id": "rz_h1_machine-de3f8539",
+          "sensors": 5,
+          "sensors_in_run": 5,
+          "wall_s": 470.913
+        },
+        "vehicle": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.7836504,
+          "mission_min": 25.8,
+          "observable_pct": 0.7860665875507619,
+          "rms_mm": 0.5885002203131177,
+          "run": "rz_h1_vehicle",
+          "run_id": "rz_h1_vehicle-d2c73e47",
+          "sensors": 5,
+          "sensors_in_run": 5,
+          "wall_s": 616.757
+        }
+      },
+      "sensors": 5
+    },
+    "H2": {
+      "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
+      "cost_usd": 930283.8,
+      "fleet": {
+        "catwalk": 0,
+        "crane": 1,
+        "crane_heads": 2,
+        "rovers": 4
+      },
+      "label": "4 rovers, 2 crane scanners",
+      "results": {
+        "machine": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.81228,
+          "mission_min": 15.11,
+          "observable_pct": 0.9457456909356742,
+          "rms_mm": 0.5754177233020727,
+          "run": "rz_h2_machine",
+          "run_id": "rz_h2_machine-fe2d57eb",
+          "sensors": 6,
+          "sensors_in_run": 6,
+          "wall_s": 491.318
+        },
+        "vehicle": {
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.779712,
+          "mission_min": 19.04,
+          "observable_pct": 0.782120806982229,
+          "rms_mm": 0.592879455102782,
+          "run": "rz_h2_vehicle",
+          "run_id": "rz_h2_vehicle-4478404c",
+          "sensors": 6,
+          "sensors_in_run": 6,
+          "wall_s": 529.059
+        }
+      },
+      "sensors": 6
+    },
     "V0": {
       "cost_note": "Cost is the BOM total for the fleet, including shared items (survey spheres, edge PC, network).",
       "cost_usd": 1060283.8,
@@ -484,20 +564,20 @@
         "crane_heads": 3,
         "rovers": 4
       },
-      "label": "Final fleet, positions from odometry only",
+      "label": "Final fleet, positions from odometry only (mission capped at 25 min)",
       "results": {
         "vehicle": {
-          "audit_pass": false,
-          "collisions": 1,
-          "coverage_3mm": null,
-          "mission_min": 23.47,
-          "observable_pct": null,
-          "rms_mm": null,
-          "run": "rat_v0_vehicle",
-          "run_id": "rat_v0_vehicle-e5b49e0c",
+          "audit_pass": true,
+          "collisions": 0,
+          "coverage_3mm": 0.0353646,
+          "mission_min": 28.8,
+          "observable_pct": 0.035171526286009,
+          "rms_mm": 27.687408673817888,
+          "run": "rz_v0_vehicle",
+          "run_id": "rz_v0_vehicle-ccb9e599",
           "sensors": 7,
-          "sensors_in_run": null,
-          "wall_s": 2415.106
+          "sensors_in_run": 7,
+          "wall_s": 6681.826
         }
       },
       "sensors": 7
@@ -511,7 +591,7 @@
         "crane_heads": 3,
         "rovers": 4
       },
-      "label": "Final fleet",
+      "label": "Final fleet: 4 rovers, 3 crane scanners",
       "results": {
         "box": {
           "audit_pass": true,
@@ -520,11 +600,11 @@
           "mission_min": 11.43,
           "observable_pct": 0.9963639166912927,
           "rms_mm": 0.5066224454042325,
-          "run": "rat_v1_box",
-          "run_id": "rat_v1_box-d2021ac0",
+          "run": "rz_v1_box",
+          "run_id": "rz_v1_box-17bfaf76",
           "sensors": 7,
           "sensors_in_run": 7,
-          "wall_s": 252.391
+          "wall_s": 358.051
         },
         "machine": {
           "audit_pass": true,
@@ -533,11 +613,11 @@
           "mission_min": 15.4,
           "observable_pct": 0.9466136200800359,
           "rms_mm": 0.5597129750184208,
-          "run": "rat_v1_machine",
-          "run_id": "rat_v1_machine-dd71bfda",
+          "run": "vf_machine_under_hook",
+          "run_id": "vf_machine_under_hook-4dd9a4f4",
           "sensors": 7,
           "sensors_in_run": 7,
-          "wall_s": 562.475
+          "wall_s": 640.237
         },
         "vehicle": {
           "audit_pass": true,
@@ -546,11 +626,11 @@
           "mission_min": 21.71,
           "observable_pct": 0.786712533862108,
           "rms_mm": 0.6599516831103472,
-          "run": "rat_v1_vehicle",
-          "run_id": "rat_v1_vehicle-f9dc07af",
+          "run": "vf_vehicle",
+          "run_id": "vf_vehicle-a784f177",
           "sensors": 7,
           "sensors_in_run": 7,
-          "wall_s": 815.017
+          "wall_s": 1144.063
         }
       },
       "sensors": 7
@@ -569,15 +649,15 @@
         "box": {
           "audit_pass": true,
           "collisions": 0,
-          "coverage_3mm": 0.5801253887727882,
-          "mission_min": 15.08,
-          "observable_pct": 0.7458082255142553,
-          "rms_mm": 0.5433225910480289,
-          "run": "rat_v3_box",
-          "run_id": "rat_v3_box-5a6eada1",
+          "coverage_3mm": 0.5712994710190084,
+          "mission_min": 15.87,
+          "observable_pct": 0.7340519844277987,
+          "rms_mm": 0.5151869669130834,
+          "run": "rz_v3_box",
+          "run_id": "rz_v3_box-cc8f29e5",
           "sensors": 5,
           "sensors_in_run": 5,
-          "wall_s": 132.684
+          "wall_s": 136.319
         },
         "machine": {
           "audit_pass": true,
@@ -586,24 +666,24 @@
           "mission_min": 15.34,
           "observable_pct": 0.8241424102800091,
           "rms_mm": 0.539940373282344,
-          "run": "rat_v3_machine",
-          "run_id": "rat_v3_machine-738c5180",
+          "run": "rz_v3_machine",
+          "run_id": "rz_v3_machine-ecaea522",
           "sensors": 5,
           "sensors_in_run": 5,
-          "wall_s": 301.152
+          "wall_s": 327.165
         },
         "vehicle": {
           "audit_pass": true,
           "collisions": 0,
-          "coverage_3mm": 0.6957832,
-          "mission_min": 18.75,
-          "observable_pct": 0.6981978598647018,
-          "rms_mm": 0.4616089211902887,
-          "run": "rat_v3_vehicle",
-          "run_id": "rat_v3_vehicle-25ab045e",
+          "coverage_3mm": 0.696896,
+          "mission_min": 18.86,
+          "observable_pct": 0.6993245104077473,
+          "rms_mm": 0.45418479123027244,
+          "run": "rz_v3_vehicle",
+          "run_id": "rz_v3_vehicle-b62a4d51",
           "sensors": 5,
           "sensors_in_run": 5,
-          "wall_s": 726.574
+          "wall_s": 524.815
         }
       },
       "sensors": 5
@@ -626,11 +706,11 @@
           "mission_min": 8.66,
           "observable_pct": 0.9968457298505736,
           "rms_mm": 0.5136361362123537,
-          "run": "rat_v4_box",
-          "run_id": "rat_v4_box-ef054410",
+          "run": "rz_v4_box",
+          "run_id": "rz_v4_box-c7a5e4c2",
           "sensors": 4,
           "sensors_in_run": 4,
-          "wall_s": 213.573
+          "wall_s": 192.019
         },
         "machine": {
           "audit_pass": true,
@@ -639,11 +719,11 @@
           "mission_min": 9.04,
           "observable_pct": 0.8663039616014166,
           "rms_mm": 0.4880895016550654,
-          "run": "rat_v4_machine",
-          "run_id": "rat_v4_machine-e1e4a742",
+          "run": "rz_v4_machine",
+          "run_id": "rz_v4_machine-cdd73b33",
           "sensors": 4,
           "sensors_in_run": 4,
-          "wall_s": 321.945
+          "wall_s": 342.549
         },
         "vehicle": {
           "audit_pass": true,
@@ -652,11 +732,11 @@
           "mission_min": 8.09,
           "observable_pct": 0.5746969310039207,
           "rms_mm": 0.6165739929557751,
-          "run": "rat_v4_vehicle",
-          "run_id": "rat_v4_vehicle-d7fac73d",
+          "run": "rz_v4_vehicle",
+          "run_id": "rz_v4_vehicle-d7d22bc2",
           "sensors": 4,
           "sensors_in_run": 4,
-          "wall_s": 418.771
+          "wall_s": 414.529
         }
       },
       "sensors": 4
@@ -679,24 +759,24 @@
           "mission_min": 1.66,
           "observable_pct": 0.0,
           "rms_mm": 0.0,
-          "run": "rat_v7_box",
-          "run_id": "rat_v7_box-7eb26e8b",
+          "run": "rz_v7_box",
+          "run_id": "rz_v7_box-cf20a645",
           "sensors": 6,
           "sensors_in_run": 6,
-          "wall_s": 146.105
+          "wall_s": 129.623
         },
         "machine": {
           "audit_pass": true,
           "collisions": 0,
-          "coverage_3mm": 0.0536992,
+          "coverage_3mm": 0.0536994,
           "mission_min": 1.71,
           "observable_pct": 0.06252002353311237,
-          "rms_mm": 0.751008519813774,
-          "run": "rat_v7_machine",
-          "run_id": "rat_v7_machine-a960bf3a",
+          "rms_mm": 0.751008515779789,
+          "run": "rz_v7_machine",
+          "run_id": "rz_v7_machine-8490421b",
           "sensors": 6,
           "sensors_in_run": 6,
-          "wall_s": 135.161
+          "wall_s": 150.578
         },
         "vehicle": {
           "audit_pass": true,
@@ -705,15 +785,24 @@
           "mission_min": 1.84,
           "observable_pct": 0.07503993350258129,
           "rms_mm": 0.9764221935986395,
-          "run": "rat_v7_vehicle",
-          "run_id": "rat_v7_vehicle-3bb077f7",
+          "run": "rz_v7_vehicle",
+          "run_id": "rz_v7_vehicle-be7bac2f",
           "sensors": 6,
           "sensors_in_run": 6,
-          "wall_s": 214.958
+          "wall_s": 169.999
         }
       },
       "sensors": 6
     }
+  },
+  "colors": {
+    "H1": "#fde68a",
+    "H2": "#93c5fd",
+    "V0": "#94a3b8",
+    "V1": "#22d3ee",
+    "V3": "#3b82f6",
+    "V4": "#22c55e",
+    "V7": "#f59e0b"
   },
   "charts": [
     {
@@ -732,8 +821,5 @@
       "src": "rationale/chart-cost-per-percent.svg"
     }
   ],
-  "warnings": [
-    "V0/box: run rat_v0_box skipped, no readable report (FileNotFoundError)",
-    "V0/machine: run rat_v0_machine skipped, no readable report (FileNotFoundError)"
-  ]
+  "warnings": []
 }
