@@ -12,8 +12,21 @@ measured once. At every stop the scanner measures those spheres itself and solve
 wheel odometry and crane encoders never position a single output point.
 
 <!-- RESULTS:BEGIN -->
-Results are filled in from stored run artifacts by `python -m benchmarks.run_suite`. See
-`docs/STATUS.md` for the latest measured numbers.
+**Measured results.** One run per object, seed 1, default settings, no per-object tuning. Every number is read from the run's stored `report.json`; coverage and error come from the evaluator, which runs only after the controller has exited.
+
+| Object | Coverage within 3 mm | Of observable surface | Within 100 mm | RMS error | Mission time (simulated) | Wall clock | Output points | Collisions | Audit |
+|---|---|---|---|---|---|---|---|---|---|
+| Boeing 787-10 sample | 94.4% | 94.5% | 99.6% | 0.55 mm | 122.4 min | 337.0 min | 176,245,005 | 0 | pass |
+| Vehicle | 78.4% | 78.7% | 82.9% | 0.66 mm | 21.7 min | 12.5 min | 3,659,551 | 0 | pass |
+| Machine under the crane hook | 81.3% | 94.7% | 86.6% | 0.56 mm | 15.4 min | 10.7 min | 1,986,559 | 0 | pass |
+| Large frame | 93.4% | 99.6% | 100.0% | 0.55 mm | 21.4 min | 44.5 min | 6,592,548 | 0 | pass |
+| Channel | 78.8% | 95.0% | 97.9% | 0.61 mm | 14.6 min | 9.0 min | 1,322,051 | 0 | pass |
+| Duct | 87.8% | 88.9% | 100.0% | 0.50 mm | 14.9 min | 16.7 min | 2,878,292 | 0 | pass |
+| Thin plate | 94.0% | 95.8% | 100.0% | 0.61 mm | 4.9 min | 3.2 min | 448,980 | 0 | pass |
+
+Fleet in every row: 7 perception sensors (limit 20). "Of observable surface" leaves out what no sensor could see, such as the face an object rests on. Wall clock is this development machine (four cores from 2014).
+Runs: `b787_k`, `fz_vehicle`, `vf_machine_under_hook`, `vf_large_frame`, `vf_channel`, `vf_duct`, `fz_thin_plate`. Code: commits `2f70341`, `ab4d9dc`, `c3e144e`, `e3c423f`, `ef8e271`, `fa94427`.
+Not yet run: `vf_small_part_centre`.
 <!-- RESULTS:END -->
 
 ## Run it
