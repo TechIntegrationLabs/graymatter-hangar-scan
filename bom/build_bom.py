@@ -222,6 +222,48 @@ def read_run(runs_dir: Path, run_id: str) -> dict:
     }
 
 
+def fleet_total(crane_heads: int, items_path: Path = ITEMS_PATH, root: Path = ROOT) -> float:
+    """Point total of the configured fleet with a different number of scanners under the crane hook."""
+    fleet = load_fleet(root)
+    rovers, crane = int(fleet.get("rovers", 0)), int(fleet.get("crane", 0))
+    names = {"rovers": rovers, "crane": crane, "spheres": count_spheres(root), "crane_heads": crane * crane_heads,
+             "catwalk": int(fleet.get("catwalk", 0) or 0)}
+    raw = yaml.safe_load(items_path.read_text(encoding="utf-8"))["items"]
+    return float(sum(eval_qty(r["qty"], names) * float(r["unit_price"]) for r in raw))
+
+
+CRANE_NOTE_UNMEASURED = (
+    "The third is carried for aircraft-size objects, where the crane works for most of the mission. That choice "
+    "rests on the log of the 787 run, not on a paired test, and dropping to two scanners is the first cost "
+    "reduction we would try.")
+
+
+def crane_pair_note(pair: list[dict] | None) -> str:
+    """One paragraph comparing two runs of the same object that differ only in scanners under the hook."""
+    if not pair or len(pair) != 2 or any(r.get("cov3") is None or not r.get("mission_time_s") for r in pair):
+        return CRANE_NOTE_UNMEASURED
+    a, b = sorted(pair, key=lambda r: r["crane_scanners"])
+    na, nb = int(a["crane_scanners"]), int(b["crane_scanners"])
+    if na == nb:
+        return CRANE_NOTE_UNMEASURED
+    ta, tb = float(a["mission_time_s"]) / 60.0, float(b["mission_time_s"]) / 60.0
+    dc = 100.0 * (float(b["cov3"]) - float(a["cov3"]))
+    dt = ta - tb
+    obj = Path(str(a.get("object") or "the object").replace("\\", "/")).name
+    text = (f"On {obj} the same fleet was run with {na} and with {nb} scanners under the hook, same seed and code: "
+            f"with {na} it reaches {fmt_pct(a['cov3'])} within 3 mm in {ta:.1f} min of mission time, with {nb} it "
+            f"reaches {fmt_pct(b['cov3'])} in {tb:.1f} min. The difference in hardware is "
+            f"{money(fleet_total(nb) - fleet_total(na))}. ")
+    if dc >= 0.5 or dt >= 0.05 * ta:
+        text += f"That is the case for carrying {nb} on aircraft-size objects."
+    elif dc <= -0.5 or dt <= -0.05 * ta:
+        text += "The smaller cluster is the better buy on this object and is the first change we would make."
+    else:
+        text += ("The two are within run-to-run noise on this object, so the smaller cluster is the first cost "
+                 "reduction we would make.")
+    return text
+
+
 def fmt_pct(x) -> str:
     return "n/a" if x is None else f"{100 * x:.1f}%"
 
@@ -326,9 +368,11 @@ def host(url: str) -> str:
 
 
 class Builder:
-    def __init__(self, ctx: Context, runs: list[dict], date: dt.date | None = None) -> None:
+    def __init__(self, ctx: Context, runs: list[dict], date: dt.date | None = None,
+                 pair: list[dict] | None = None) -> None:
         self.ctx = ctx
         self.runs = runs
+        self.pair = pair
         self.date = date or dt.date.today()
         self.st = styles()
         self.log = TextLog()
@@ -579,6 +623,7 @@ class Builder:
             "n_spheres": str(c.spheres),
             "sensor_count": str(sensor_count(c.items)),
             "grand_total": money(totals(c.items)[0]),
+            "crane_count_note": crane_pair_note(getattr(self, "pair", None)),
         }
 
     def inline(self, s: str) -> str:
@@ -692,7 +737,7 @@ def parse_runs(pairs: list[str]) -> list[tuple[str, str]]:
 
 
 def build_pdf(out: Path, runs_dir: Path | None = None, runs: list[tuple[str, str]] | None = None,
-              date: dt.date | None = None) -> Builder:
+              date: dt.date | None = None, crane_pair: list[str] | None = None) -> Builder:
     ctx = load_items()
     rd = runs_dir or Path(os.environ.get("HANGAR_RUNS_DIR", "runs"))
     data = []
@@ -700,7 +745,8 @@ def build_pdf(out: Path, runs_dir: Path | None = None, runs: list[tuple[str, str
         r = read_run(rd, rid)
         r["name"] = name
         data.append(r)
-    b = Builder(ctx, data, date)
+    pair = [read_run(rd, rid) for rid in crane_pair] if crane_pair else None
+    b = Builder(ctx, data, date, pair)
     b.build(out)
     return b
 
@@ -710,9 +756,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="dist/BOM_F6RMWX.pdf")
     ap.add_argument("--runs-dir", default=None)
     ap.add_argument("--runs", nargs="*", default=[], help="name=run_id pairs")
+    ap.add_argument("--crane-pair", default="",
+                    help="two run ids of one object, comma-separated, that differ only in scanners under the hook")
     a = ap.parse_args(argv)
     out = Path(a.out)
-    b = build_pdf(out, Path(a.runs_dir) if a.runs_dir else None, parse_runs(a.runs))
+    pair = [x for x in a.crane_pair.split(",") if x] or None
+    b = build_pdf(out, Path(a.runs_dir) if a.runs_dir else None, parse_runs(a.runs), crane_pair=pair)
     pt, lo, hi = totals(b.ctx.items)
     print(f"wrote {out} ({out.stat().st_size / 1e6:.2f} MB); total {money(pt)} (range {money(lo)} to {money(hi)}); "
           f"sensors {sensor_count(b.ctx.items)}/{SENSOR_LIMIT}")

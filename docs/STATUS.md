@@ -49,7 +49,7 @@ which also redeploys the site if the tunnel address changes. See `docs/HOSTING.m
 
 ### Open for Will
 - Hardware is $1.06M against a sample-results mean near $575K. Two crane scanners measure the same
-  as three on mid-size objects (about $900K) but are untested on the 787.
+  as three on mid-size objects ($930K) but are untested on the 787; a paired 787 run with two is queued.
 - Mission time on the 787 is 122.4 min. It passes the sample-results mean coverage at 100 mm
   (73.8%) before minute 20, and the write-up shows the whole curve.
 

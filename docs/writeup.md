@@ -10,7 +10,7 @@ A ground-truth point counts as covered only if an output point lies within 3 mm 
 - Fixed scanners on the catwalks are 45 to 60 m from an object on the floor. At that range nearly every point is outside the accuracy the export accepts, so a fixed network measures almost nothing within 3 mm.
 - Rovers alone match the full fleet on a low object and fall well behind on a tall one, because a mast on the floor sees upper surfaces only at a grazing angle. The hangar crane is already there, so the overhead view costs scanners and a retrofit, not a new machine.
 - The crane and catwalk scanners without rovers lose the sides near the floor and every underside.
-- One, two and three scanners under the hook give the same coverage on the mid-size objects, and two is as fast as three there. The third is carried for aircraft-size objects, where the crane works for most of the mission. That choice rests on the log of the 787 run, not on a paired test, and dropping to two scanners is the first cost reduction we would try.
+- One, two and three scanners under the hook give the same coverage on the mid-size objects, and two is as fast as three there. {{crane_count_note}}
 
 ## Architecture
 
@@ -64,7 +64,6 @@ The controller reads only the public hangar model, measurement packets and its o
 ## Next phase
 
 - A mirror cart for the lowest undersides. A flat first-surface mirror on a 10 cm cart, with survey spheres at its corners, lets a rover scanner measure a floor pan that no rover fits under. The audit would need to understand reflected points, so it was left out of this build.
-- Two scanners under the hook instead of three, if a paired test on the 787 shows the mission time holds.
 - A second pair of low rovers for aircraft. In the 787 run the two mast rovers ran out of useful work well before the end, and the two low rovers finished the underside alone.
 
 ## Limits and caveats
