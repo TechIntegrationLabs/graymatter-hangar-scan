@@ -139,7 +139,7 @@ function Numbers({ o }: { o: Option }) {
 
 function Card({ o }: { o: Option }) {
   return (
-    <article className="rat-card" id={o.id}>
+    <article className={`rat-card${o.status === "final" ? " is-final" : ""}`} id={o.id}>
       <img className="rat-diagram" src={o.svg} alt={`Top and side view of the hangar for: ${o.title}`} loading={CAPTURE ? "eager" : "lazy"} width={340} height={470} />
       <div className="rat-card-b">
         <div className="rat-head">
@@ -337,7 +337,8 @@ function Summary({ d }: { d: Data }) {
   const pct = (x: number | null) => (x == null ? "n/a" : `${(x * 100).toFixed(1)}%`);
   return (
     <section className="rat-sum" aria-labelledby="rat-sum">
-      <h2 id="rat-sum">The chosen system in brief</h2>
+      <span className="rat-final-tag">Final decision</span>
+      <h2 id="rat-sum">The system we built and submitted</h2>
       <p><b>{o.title}.</b> {o.idea}</p>
       <div className="rat-sum-tiles">
         {v.cost_usd != null && <div><b>${Math.round(v.cost_usd).toLocaleString("en-US")}</b><span>Hardware (BOM total)</span></div>}
@@ -346,6 +347,12 @@ function Summary({ d }: { d: Data }) {
           <div key={k}><b>{pct(r.coverage_3mm)}</b><span>{k}: true coverage within 3 mm, {r.mission_min ?? "n/a"} min mission</span></div>
         ))}
       </div>
+      <ul className="rat-decisions">
+        <li><b>Track the sensor, not the robot.</b> Every scan finds its own position from passive survey spheres, so rover drift does not reach the point cloud.</li>
+        <li><b>Use the crane that is already there.</b> The hangar crane carries the scanners that cover the top of the object. Only the retrofit is priced.</li>
+        <li><b>Low and high rovers.</b> Half the rovers carry a low mount and drive under the object to look up.</li>
+        <li><b>Passive targets, no extra sensors.</b> Survey spheres need no power and do not count toward the limit of 20.</li>
+      </ul>
       <p className="rat-note">How to read this page: the ten options are ranked best first, the table compares the variants we actually simulated, and the last sections explain the choice. Figures come from stored runs, scored after each run.</p>
     </section>
   );
@@ -358,7 +365,8 @@ export default function Rationale() {
       <div className="rat-main">
         <section className="rat-intro">
           <h1 className="rat-title">Design rationale</h1>
-          <span className="eyebrow">Ten ways to carry and locate the scanners</span>
+          <span className="eyebrow">What this tab is for</span>
+          <p className="rat-purpose">This tab explains the hardware choice. It shows the final fleet first, then the ten options we weighed, the runs that compare them, and why the others lost.</p>
           <p>A ground-truth point counts as covered only if an output point lies within 3 mm of it, so the position error of each individual point decides everything.</p>
           <p>Below are ten sensor and carrier options in rank order, the measured comparison between the variants we simulated, and the reasons the final fleet looks the way it does.</p>
         </section>
@@ -368,7 +376,7 @@ export default function Rationale() {
           <>
             <Summary d={data} />
             <section aria-labelledby="rat-opts">
-              <h2 id="rat-opts">Options</h2>
+              <h2 id="rat-opts">The ten options, best first (number 1 is the final choice)</h2>
               <div className="rat-grid">{data.options.map((o) => <Card key={o.id} o={o} />)}</div>
             </section>
             <section aria-labelledby="rat-cmp">

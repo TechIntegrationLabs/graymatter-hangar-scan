@@ -117,3 +117,10 @@ a.btn.primary { color: #04202a; }
 .rat-sum-tiles div { border: 1px solid #33485a; border-radius: 10px; padding: 10px 12px; }
 .rat-sum-tiles b { display: block; font-size: 22px; color: #22d3ee; }
 .rat-sum-tiles span { font-size: 12.5px; color: #c5d5dc; }
+
+.rat-purpose { font-size: 18px; color: #e8f3f7 !important; font-weight: 600; }
+.rat-sum { border: 2px solid #22c55e; }
+.rat-final-tag { display: inline-block; background: #22c55e; color: #04130a; font-weight: 800; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; margin-bottom: 8px; }
+.rat-decisions { margin: 12px 0 4px; padding-left: 20px; display: grid; gap: 6px; }
+.rat-decisions li { color: #d7e5ea; }
+.rat-card.is-final { border: 2px solid #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15); }
