@@ -114,3 +114,17 @@ def test_roi_large_object_single_view():
     acc.add("a", fus.astype(np.float32))
     roi = acc.compute()
     assert roi.ok and roi.aabb_max[0] - roi.aabb_min[0] > 59
+
+
+def test_roi_ignores_a_sparse_streak_along_a_wall():
+    # A dense object plus a long thin line of stray returns seen from every station.
+    # The line has plenty of points in total but is nowhere dense, so it must not widen the box.
+    rng = np.random.default_rng(3)
+    acc = RoiAccumulator(0.35, 30, 2, 0.5)
+    box = rng.uniform([-1, -1, 0], [1, 1, 1.5], (20000, 3))
+    streak = np.column_stack([np.linspace(-30, 30, 400), np.full(400, 35.9), rng.uniform(0.4, 0.9, 400)])
+    for s in ("a", "b", "c"):
+        acc.add(s, box.astype(np.float32), streak.astype(np.float32))
+    r = acc.compute()
+    assert r.ok and r.n_clusters == 1
+    assert r.aabb_max[1] < 3.0 and r.aabb_min[0] > -3.0

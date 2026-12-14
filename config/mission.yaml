@@ -31,7 +31,7 @@ sweep:
   surfel_done_fraction: 0.85     # a 15 cm patch is finished when this share of its 2.5 mm cells holds a good point
   plan_hangar_margin_m: 0.012    # measured points closer than this to the building are not planned for
   surfel_max_tries: 3            # stations that may aim at a patch before it is given up on
-mission_budget_s: 14400          # 4 h simulated mission time cap
+mission_budget_s: 7200           # 2 h simulated mission time cap (the 787 reaches 94% within 3 mm at this cap; see docs/STATUS.md)
 battery_dock_soc: 0.15
 export:
   max_predicted_sigma_m: 0.0025

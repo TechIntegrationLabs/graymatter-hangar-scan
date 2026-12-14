@@ -92,14 +92,25 @@ class RoiAccumulator:
             self._last = None
 
     def _labels(self, pts: np.ndarray) -> np.ndarray:
-        """Cluster label per point: connected cells of an eps-sized grid (26-neighbour)."""
+        """Cluster label per point, -1 for noise. A grid version of DBSCAN.
+
+        Cells are half a cluster radius wide. A cell is dense when it and its neighbours hold
+        about as many points as DBSCAN asks for inside one radius. Dense cells closer than a
+        radius join into one cluster, cells next to a dense cell belong to it, and everything
+        else is noise. Without the density test a thin streak of stray returns along a wall
+        would count as a cluster."""
         from scipy import ndimage
 
-        k = np.floor(pts.astype(np.float64) / self.eps).astype(np.int64)
-        k -= k.min(0)
-        occ = np.zeros(tuple(k.max(0) + 1), bool)
-        occ[k[:, 0], k[:, 1], k[:, 2]] = True
-        lab, _ = ndimage.label(occ, structure=np.ones((3, 3, 3), bool))
+        h = self.eps / 2.0
+        k = np.floor(pts.astype(np.float64) / h).astype(np.int64)
+        k -= k.min(0) - 1
+        n = np.zeros(tuple(k.max(0) + 2), np.float32)
+        np.add.at(n, (k[:, 0], k[:, 1], k[:, 2]), 1.0)
+        near = ndimage.uniform_filter(n, size=3, mode="constant") * 27.0
+        # the 3x3x3 block covers about 0.7 of the surface area a radius-eps ball does
+        core = (n > 0) & (near >= 0.7 * self.min_pts - 0.5)
+        reach = ndimage.binary_dilation(core, structure=np.ones((3, 3, 3), bool))
+        lab, _ = ndimage.label(reach, structure=np.ones((3, 3, 3), bool))
         return lab[k[:, 0], k[:, 1], k[:, 2]] - 1
 
     def compute(self) -> RoiResult:
@@ -114,6 +125,10 @@ class RoiAccumulator:
         if len(pts) < self.min_pts:
             return RoiResult(False, message="too few foreground points")
         labels = self._labels(pts)
+        dense = labels >= 0
+        pts, cnt, sta, labels = pts[dense], cnt[dense], sta[dense], labels[dense]
+        if len(pts) == 0:
+            return RoiResult(False, n_clusters=0, message="no dense cluster")
         n_lab = int(labels.max()) + 1
         n_sta = len(self._stations)
         size = np.bincount(labels, minlength=n_lab)
