@@ -2,6 +2,57 @@
 
 Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
+## Sun 2026-12-13 19:50 (code frozen at `v-full`; 787 at 94.4%; Linux run proven; final runs in progress)
+
+### 787, run `b787_k` (seed 1, 4 rovers + crane with 3 scanners, 2 h mission cap)
+- Coverage within 3 mm **94.43%** (94.47% of the observable surface); within 100 mm 99.63%.
+- RMS 0.554 mm over 0 to 100 mm; median 0.364 mm, p95 1.094 mm.
+- 176,245,005 points, 0.00% duplicates, median spacing 2.82 mm.
+- Mission 122.8 min simulated, wall clock 5 h 37 min (other jobs shared the CPU).
+- 139 stations, 2,836 captures, 0 collisions, audit pass.
+- Coverage against mission time (3 mm / 100 mm): 20 min 22.7% / 83.7%; 30 min 35.7% / 89.1%;
+  45 min 57.1% / 94.4%; 60 min 69.9% / 96.3%; 90 min 85.3% / 98.7%; 120 min 94.0% / 99.6%.
+- One defect in that cloud: 776,203 points on catwalk and wall structure outside the aircraft.
+  Cause and fix below. `b787_final` is the rerun on the fixed code.
+
+### Fixes since 17:30, then the freeze
+- **Discovery accepted sparse streaks of building returns** as part of the object. This was a
+  regression from my own speed-up of the clustering (the grid version had lost the density
+  test). Restored, with a test. Effect on the validation runs: near-wall part and thin plate
+  0 points outside the object (were 7,795 and more), thin plate 94.0% (was 91.0%), machine and
+  vehicle unchanged.
+- **Export drops clusters that hug the building**, as a second line of defence.
+- **Mission cap 2 h** by default (was 4 h).
+- Tag `v-full` at 2f70341. No algorithm changes after it. Later commits are documents, the
+  hosting watchdog and the Linux packaging fixes below.
+
+### Linux
+The first run of the repository off this workstation (GitHub Actions, `.github/workflows/linux.yml`)
+found three packaging defects, all fixed:
+- `scan.sh` was not executable in the index.
+- The Docker image lacked `libEGL` and `libusb`, so `import open3d` failed in the container.
+- `manifold3d` (needed by the benchmark object generator) was only in the dev requirements.
+
+After the fixes, on a clean Ubuntu checkout: ruff, the import boundary check and the unit and
+compliance tests pass, and a full scan of the small part from `./scan.sh` gives 74.1% within 3 mm,
+0 collisions, audit pass, 4.0 min mission, 1.6 min wall clock.
+
+### Hosting
+The backend and its tunnel are now kept up by a scheduled task (`tools/hosting/keepalive.py`),
+which also redeploys the site if the tunnel address changes. See `docs/HOSTING.md`.
+
+### In progress
+- `b787_final`: the 787 on the frozen code.
+- `vf_*`: the eight benchmark objects on the frozen code. `rz_*`: every design-comparison
+  variant on the frozen code, including one and two crane scanners and odometry-only.
+- Demo video pipeline (viewer capture mode plus ffmpeg).
+
+### Open for Will
+- Hardware is $1.06M against a sample-results mean near $575K. Two crane scanners measure the same
+  as three on mid-size objects (about $900K) but are untested on the 787.
+- Mission time on the 787 is 122.8 min. It passes the sample-results mean coverage at 100 mm
+  (73.8%) before minute 20, and the write-up shows the whole curve.
+
 ## Sun 2026-12-13 17:30 (design comparison measured; safety-event crash fixed; site live)
 
 Default fleet is now 4 rovers + crane with 3 scanners (7 of 20 sensors), tagged `v-baseline`. Catwalk fixed scanners and an odometry-only pose mode are merged, both off by default, for comparison runs only.
