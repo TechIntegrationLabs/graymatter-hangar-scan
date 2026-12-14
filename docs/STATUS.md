@@ -2,6 +2,22 @@
 
 Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
+## Mon 2026-12-14 01:25 (final 787 run on frozen code: 94.8% within 3 mm, audit pass, 0 collisions)
+
+### 787, run `b787_final` (seed 1, default fleet, default settings, pipeline identical to `v-full`)
+- Coverage within 3 mm **94.77%** (94.81% of the observable surface); within 100 mm 99.54%.
+- RMS error 0.552 mm over 0 to 100 mm; median 0.37 mm, p95 1.07 mm, p99 1.49 mm.
+- 176,522,777 output points; 547 beyond 100 mm (the pre-freeze run `b787_k` had 776,203); 0.00% duplicates; neighbour spacing median 2.82 mm.
+- Mission 122.4 min simulated, 135 stations, 2,983 captures. Wall clock 6 h 10 min on four cores shared with two other jobs (scan 5 h 41 min, eval 6 min, audit 22 min).
+- 0 collisions. Provenance audit pass: every row traced, 0 HMAC failures.
+- Weakest regions: landing gear 85.2%, horizontal tail 90.5%, nacelles 92.0%.
+- Peak memory (sampled): evaluator 12.2 GB, audit 7.4 GB, controller 4.6 GB, simulator 1.6 GB. The scan itself fits in 8 GB; scoring an aircraft-size cloud wants 16 GB.
+- `report.json` records the repository HEAD at report time (d6460ac); the run started at 2f70341 and the pipeline directories are identical between the two.
+
+### Other frozen-code runs
+- Benchmark suite `vf_*` (eight objects) and design comparison `rz_*` (15 runs) all finished with audit pass and 0 collisions. README table and the Design page read only from these.
+- `b787_h2` (two crane scanners, same seed) is still running for the paired crane-count statement.
+
 ## Sun 2026-12-13 19:45 (code frozen at `v-full`; 787 at 94.4%; Linux run proven; final runs in progress)
 
 ### 787, run `b787_k` (seed 1, 4 rovers + crane with 3 scanners, 2 h mission cap)

@@ -16,7 +16,7 @@ wheel odometry and crane encoders never position a single output point.
 
 | Object | Coverage within 3 mm | Of observable surface | Within 100 mm | RMS error | Mission time (simulated) | Wall clock | Output points | Collisions | Audit |
 |---|---|---|---|---|---|---|---|---|---|
-| Boeing 787-10 sample | 94.4% | 94.5% | 99.6% | 0.55 mm | 122.4 min | 337.0 min | 176,245,005 | 0 | pass |
+| Boeing 787-10 sample | 94.8% | 94.8% | 99.5% | 0.55 mm | 122.4 min | 369.5 min | 176,522,777 | 0 | pass |
 | Vehicle | 78.4% | 78.7% | 82.9% | 0.66 mm | 21.7 min | 19.1 min | 3,659,551 | 0 | pass |
 | Machine under the crane hook | 81.3% | 94.7% | 86.6% | 0.56 mm | 15.4 min | 10.7 min | 1,986,559 | 0 | pass |
 | Large frame | 93.4% | 99.6% | 100.0% | 0.55 mm | 21.4 min | 44.5 min | 6,592,548 | 0 | pass |
@@ -27,7 +27,7 @@ wheel odometry and crane encoders never position a single output point.
 | Small part, near wall | 72.1% | 89.3% | 100.0% | 0.47 mm | 4.5 min | 6.8 min | 28,599 | 0 | pass |
 
 Fleet in every row: 7 perception sensors (limit 20). "Of observable surface" leaves out what no sensor could see, such as the face an object rests on. Wall clock is this development machine (four cores from 2014).
-Runs: `b787_k`, `vf_vehicle`, `vf_machine_under_hook`, `vf_large_frame`, `vf_channel`, `vf_duct`, `vf_thin_plate`, `vf_small_part_centre`, `vf_small_part_near_wall`. Code: commits `2954c48`, `ab4d9dc`, `c3e144e`, `d164bba`, `e3c423f`, `ef8e271`.
+Runs: `b787_final`, `vf_vehicle`, `vf_machine_under_hook`, `vf_large_frame`, `vf_channel`, `vf_duct`, `vf_thin_plate`, `vf_small_part_centre`, `vf_small_part_near_wall`. Code: the scan pipeline of every run is identical to tag `v-full`.
 <!-- RESULTS:END -->
 
 ## Run it
@@ -54,6 +54,8 @@ pip install -r requirements.txt
 docker build -f infra/Dockerfile -t hangar-scan .
 docker run --rm -v "$PWD/objects:/objects:ro" -v "$PWD/runs:/runs" hangar-scan /objects/part.stl --out demo
 ```
+
+What a run needs. Objects up to a vehicle or a machine finish in 4 to 45 minutes of wall clock on four old cores and fit in 8 GB of RAM. An aircraft-size object at full 3 mm density is a 177 million point cloud: allow 16 GB of RAM (measured peaks on the 787: evaluator 12.2 GB, audit 7.4 GB, controller 4.6 GB, simulator 1.6 GB), 60 GB of free disk, and several hours on a small machine (6 h 10 min here with other jobs sharing the CPU). `--quality fast` gives a coarser preview in a fraction of that time.
 
 Outputs land in `runs/demo/` (or `$HANGAR_RUNS_DIR/demo/`):
 

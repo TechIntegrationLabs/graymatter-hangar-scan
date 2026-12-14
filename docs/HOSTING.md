@@ -57,7 +57,7 @@ Measured on the workstation (4 cores from 2014, no usable GPU). Box: commit e495
   the page shows progress, then the replay, the report and the download.
 
 A 3 mm scan of an aircraft is a very large point cloud. That is a property of the 3 mm
-coverage rule, not of this implementation: the 787 run `b787_k` exports 176 million points at a
+coverage rule, not of this implementation: the 787 run `b787_final` exports 177 million points at a
 minimum spacing of 2.6 mm. The hosted link therefore offers two quality settings and says so on the page:
 
 - **Full (3 mm)**: the same pipeline the judges run locally. Default for objects under 200 m2.
