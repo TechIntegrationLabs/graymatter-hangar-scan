@@ -22,7 +22,11 @@ RUN apt-get update \
     && tr -d '\r' < /tmp/apt-packages.txt | xargs apt-get install -y --no-install-recommends \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# The build lists any shared library Open3D cannot find, then fails here, not at the first scan.
+RUN pip install --no-cache-dir -r requirements.txt \
+    && (find /usr/local/lib/python3.12/site-packages/open3d -name "*.so*" -exec ldd {} + 2>/dev/null \
+        | grep "not found" | sort -u || true) \
+    && python -c "import open3d, fcl, small_gicp, rtree, manifold3d, numba, trimesh; print('native imports ok')"
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 ENV HANGAR_RUNS_DIR=/runs PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1

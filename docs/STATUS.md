@@ -2,7 +2,7 @@
 
 Deadline Mon 2026-12-14 about 14:54 MT (trust the portal timer).
 
-## Sun 2026-12-13 19:50 (code frozen at `v-full`; 787 at 94.4%; Linux run proven; final runs in progress)
+## Sun 2026-12-13 19:45 (code frozen at `v-full`; 787 at 94.4%; Linux run proven; final runs in progress)
 
 ### 787, run `b787_k` (seed 1, 4 rovers + crane with 3 scanners, 2 h mission cap)
 - Coverage within 3 mm **94.43%** (94.47% of the observable surface); within 100 mm 99.63%.
