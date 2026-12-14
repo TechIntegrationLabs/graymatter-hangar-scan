@@ -41,6 +41,12 @@ compliance tests pass, and a full scan of the small part from `./scan.sh` gives 
 The backend and its tunnel are now kept up by a scheduled task (`tools/hosting/keepalive.py`),
 which also redeploys the site if the tunnel address changes. See `docs/HOSTING.md`.
 
+End-to-end check through the public link at 20:08, on the frozen code: the small part was
+uploaded to `https://hangar-scan-eight.vercel.app/api/jobs`, scanned in the background (job
+`8915017b4d4327ae`), and the PLY (31,602 points), the zip bundle and the replay were downloaded
+through the same link. 74.1% within 3 mm, audit pass, 0 collisions. The same object and seed give
+74.1% from a clean clone on Windows (31,602 points) and on Ubuntu in CI (31,607 points).
+
 ### In progress
 - `b787_final`: the 787 on the frozen code.
 - `vf_*`: the eight benchmark objects on the frozen code. `rz_*`: every design-comparison
