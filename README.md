@@ -158,6 +158,10 @@ pip install -r requirements-dev.txt
 ruff check . && lint-imports && pytest -q -m "not slow"
 ```
 
+The same checks run on Ubuntu in GitHub Actions on every push (`.github/workflows/linux.yml`),
+together with one full scan from a clean checkout through `./scan.sh` and a build of the Docker
+image that then scans an object in the container and starts the upload service.
+
 ## Layout
 
 ```

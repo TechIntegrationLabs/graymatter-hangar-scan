@@ -13,3 +13,5 @@ web/dist
 web/screenshots
 web/public/sample
 docs/img
+out
+objects

@@ -255,17 +255,21 @@ def fmt_fleet(r: dict) -> str:
 RATIONALE_ORDER = ["V1", "H2", "H1", "V4", "V3", "V7", "V0"]
 
 
-def _curve_marks(rows: list[dict], minutes=(30, 45, 60, 90)) -> str:
-    """Coverage at a few fixed mission times and at the end, from eval/coverage_curve.json rows."""
+def _curve_marks(rows: list[dict], minutes=(20, 30, 45, 60, 90)) -> str:
+    """Coverage within 3 mm and within 100 mm at a few fixed mission times and at the end,
+    from eval/coverage_curve.json rows."""
     if not rows:
         return ""
+
+    def one(r: dict, label: str) -> str:
+        return f"{fmt_pct(r['coverage_3mm'])} and {fmt_pct(r.get('coverage_100mm'))} at {label}"
+
     out = []
     for m in minutes:
         near = min(rows, key=lambda r: abs(float(r["t_min"]) - m))
         if abs(float(near["t_min"]) - m) <= 1.0 and near is not rows[-1]:
-            out.append(f"{fmt_pct(near['coverage_3mm'])} at {m} min")
-    last = rows[-1]
-    out.append(f"{fmt_pct(last['coverage_3mm'])} at {float(last['t_min']):.0f} min")
+            out.append(one(near, f"{m} min"))
+    out.append(one(rows[-1], f"{float(rows[-1]['t_min']):.0f} min"))
     return ", ".join(out)
 
 
@@ -494,22 +498,26 @@ class Builder:
         out = [self.P(
             "True coverage and RMS are evaluated against ground truth after the run, by the evaluator, which the "
             "controller never sees. The estimated coverage column is the controller's own figure, computed from "
-            "its measurements during the run, and is not ground truth. Times are simulated mission time and the "
-            "wall-clock time this simulation needed.")]
+            "its measurements during the run, and is not ground truth. It is a share of the surface the controller "
+            "has seen, so it runs high on an object with surfaces no scanner could reach. Times are simulated "
+            "mission time and the wall-clock time this simulation needed.")]
         for r in self.runs:
             if r["cov3_obs"] is not None:
                 bp = self.P(
                     f"{xml_escape(str(r['object']))} (run {xml_escape(str(r['run_id']))}): "
                     f"{fmt_pct(r['observable_fraction'])} of the surface can be seen by any sensor; true coverage at "
                     f"3 mm over that observable part is {fmt_pct(r['cov3_obs'])}. "
-                    f"Output cloud: {fmt_int(r['points'])} points.", "bullet")
+                    + (f"{fmt_pct(1.0 - float(r['cov100']))} of the surface has no output point within 100 mm, "
+                       "which is surface no scanner reached. " if r.get("cov100") is not None else "")
+                    + f"Output cloud: {fmt_int(r['points'])} points.", "bullet")
                 bp.bulletText = "\u2022"
                 out.append(bp)
             marks = _curve_marks(r.get("curve") or [])
             if marks:
                 cp = self.P(
-                    f"{xml_escape(str(r['object']))}, true coverage within 3 mm against simulated mission time "
-                    f"(points measured by each time, evaluated after the run): {marks}.", "bullet")
+                    f"{xml_escape(str(r['object']))}, true coverage within 3 mm and within 100 mm against "
+                    f"simulated mission time (the points measured by each time, evaluated after the run): "
+                    f"{marks}.", "bullet")
                 cp.bulletText = "\u2022"
                 out.append(cp)
         return out

@@ -70,6 +70,7 @@ The controller reads only the public hangar model, measurement packets and its o
 ## Limits and caveats
 
 - Undersides of objects that rest on the floor cannot be seen by any sensor. Coverage over the observable surface is reported next to total coverage so this limit is visible.
+- No scanner in the fleet fits under a surface lower than about 0.6 m. The floor pan of a vehicle or the base of a machine on feet is therefore missed even though a line of sight exists. The results notes give, per object, the share of surface that no scanner reached. The mirror cart under Next phase is aimed at exactly this.
 - Crane speeds, accelerations and the anti-sway behaviour are assumptions, not manufacturer figures. Rover accelerations and some charge times are also assumptions.
 - The Leica scanner mesh in the viewer is a model built from datasheet dimensions, because Leica publishes no public CAD. It is flagged as a proxy. The Ranger Mini mesh comes from the manufacturer's simulation package, whose licence field is not filled in.
 - The RTC500 and RTC700 prices are not published, and several structure, network and service prices are estimates. Each is labelled in the table.
