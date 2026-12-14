@@ -140,3 +140,7 @@ code { background: var(--bg3); padding: 1px 6px; border-radius: 4px; font-size: 
 .cap-row strong { font-size: 50px; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; color: #fff; }
 .cap-row small { font-size: 20px; color: #c5d5dc; }
 .cap-foot { font-size: 30px; color: var(--mint); letter-spacing: -0.01em; }
+
+.byline { display: flex; flex-direction: column; justify-content: center; font-weight: 700; font-size: 15px; line-height: 1.2; white-space: nowrap; flex: none; padding: 0 12px; }
+.byline small { font-weight: 500; font-size: 11px; opacity: 0.75; }
+@media (max-width: 720px) { .byline small { display: none; } .byline { font-size: 13px; padding: 0 6px; } }

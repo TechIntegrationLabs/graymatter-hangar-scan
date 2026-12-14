@@ -330,6 +330,27 @@ function WhyFinal({ d }: { d: Data }) {
   );
 }
 
+function Summary({ d }: { d: Data }) {
+  const o = d.options.find((x) => x.status === "final");
+  const v = o?.variant ? d.variants[o.variant] : undefined;
+  if (!o || !v) return null;
+  const pct = (x: number | null) => (x == null ? "n/a" : `${(x * 100).toFixed(1)}%`);
+  return (
+    <section className="rat-sum" aria-labelledby="rat-sum">
+      <h2 id="rat-sum">The chosen system in brief</h2>
+      <p><b>{o.title}.</b> {o.idea}</p>
+      <div className="rat-sum-tiles">
+        {v.cost_usd != null && <div><b>${Math.round(v.cost_usd).toLocaleString("en-US")}</b><span>Hardware (BOM total)</span></div>}
+        {v.sensors != null && <div><b>{v.sensors} of 20</b><span>Perception sensors</span></div>}
+        {Object.entries(v.results).map(([k, r]) => (
+          <div key={k}><b>{pct(r.coverage_3mm)}</b><span>{k}: true coverage within 3 mm, {r.mission_min ?? "n/a"} min mission</span></div>
+        ))}
+      </div>
+      <p className="rat-note">How to read this page: the ten options are ranked best first, the table compares the variants we actually simulated, and the last sections explain the choice. Figures come from stored runs, scored after each run.</p>
+    </section>
+  );
+}
+
 export default function Rationale() {
   const { data, error } = useData();
   return (
@@ -345,6 +366,7 @@ export default function Rationale() {
         {!data && !error && <p className="rat-note">Loading...</p>}
         {data && (
           <>
+            <Summary d={data} />
             <section aria-labelledby="rat-opts">
               <h2 id="rat-opts">Options</h2>
               <div className="rat-grid">{data.options.map((o) => <Card key={o.id} o={o} />)}</div>

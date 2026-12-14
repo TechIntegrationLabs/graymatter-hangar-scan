@@ -49,6 +49,7 @@ function BrandBar({ tab }: { tab: Tab }) {
         <Logo size={46} />
         <span>HangarScan</span>
       </a>
+      <span className="byline" title="GMR Hangar Scan Challenge submission">Will Welsh<small>GMR Hangar Scan Challenge, ID F6RMWX</small></span>
       <nav className="tabs" aria-label="Views">
         {TABS.map(([k, l]) => (
           <a key={k} href={`#/${k}`} className={tab === k ? "on" : ""} aria-current={tab === k ? "page" : undefined}>
