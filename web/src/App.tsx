@@ -38,7 +38,7 @@ function useTab(): Tab {
   return tab;
 }
 
-function BrandBar({ tab }: { tab: Tab }) {
+function BrandBar({ tab, picker }: { tab: Tab; picker: React.ReactNode }) {
   const mode = useStore((s) => s.mode);
   const run = useStore((s) => s.run);
   const loading = useStore((s) => s.loading);
@@ -57,6 +57,7 @@ function BrandBar({ tab }: { tab: Tab }) {
           </a>
         ))}
       </nav>
+      {picker}
       <span className={`mode ${mode}`} title="Where this run comes from">{pill}</span>
     </header>
   );
@@ -70,23 +71,68 @@ export default function App() {
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [scanChoices, setScanChoices] = useState<{ run: string; name: string }[]>([]);
+  const requested = new URLSearchParams(window.location.search).get("run");
+
   useEffect(() => {
-    if (useStore.getState().run) return;
-    const q = new URLSearchParams(window.location.search).get("run");
-    if (q) {
-      void loadFromUrl(q, q);
-      return;
+    let ended = false;
+    // Private jobs are remembered only in the browser that opened them on loopback.
+    const isLocal = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+    const jobPattern = /^\/runs\/[a-f0-9]{16}\/?$/;
+    let local: string[] = [];
+    if (isLocal) {
+      try {
+        const saved: unknown = JSON.parse(localStorage.getItem("hangarscan.local-runs") ?? "[]");
+        if (Array.isArray(saved)) local = saved.filter((p): p is string => typeof p === "string" && jobPattern.test(p));
+        if (requested && jobPattern.test(requested)) {
+          local = Array.from(new Set([requested, ...local])).slice(0, 12);
+          localStorage.setItem("hangarscan.local-runs", JSON.stringify(local));
+        }
+      } catch { /* Browser storage may be disabled. */ }
     }
-    // no ?run=: open the first featured run bundled with the site, else the synthetic sample
+
+    if (requested && !useStore.getState().run) void loadFromUrl(requested, requested);
     void fetch("./featured/index.json")
       .then(async (r) => (r.ok && /json/.test(r.headers.get("content-type") ?? "") ? r.json() : null))
       .catch(() => null)
       .then((idx) => {
-        const first = Array.isArray(idx?.runs) ? idx.runs.find((x: { run?: unknown }) => typeof x?.run === "string") : null;
-        if (first) void loadFromUrl(first.run, String(first.name ?? first.run));
-        else void loadFromUrl("./sample/", "sample run (synthetic)");
+        if (ended) return;
+        const featured: { run: string; name: string }[] = [];
+        if (Array.isArray(idx?.runs)) {
+          for (const row of idx.runs) {
+            if (typeof row?.run !== "string" || !/^\.\/featured\/[A-Za-z0-9_-]+\/$/.test(row.run)) continue;
+            if (featured.some((entry) => entry.run === row.run)) continue;
+            const slug = row.run.split("/")[2];
+            const name = slug === "b787_final" ? "Boeing 787-10 · submitted run"
+              : typeof row.name === "string" && row.name.trim() ? row.name.replace(/^vf_/, "").replace(/_/g, " ") : slug;
+            featured.push({ run: row.run, name });
+          }
+        }
+        setScanChoices([...featured, ...local.map((run) => ({ run, name: "Local scan · " + run.split("/")[2] }))]);
+        if (!requested && !useStore.getState().run) {
+          const first = featured[0];
+          if (first) void loadFromUrl(first.run, first.name);
+          else void loadFromUrl("./sample/", "sample run (synthetic)");
+        }
       });
-  }, []);
+    return () => { ended = true; };
+  }, [requested]);
+
+  const choice = requested ?? scanChoices.find(({ run }) => run.startsWith("./featured/"))?.run ?? "";
+  const picker = scanChoices.length > 0 ? (
+    <select aria-label="Choose a scan" title="Choose a scan" value={scanChoices.some(({ run }) => run === choice) ? choice : ""}
+      style={{ maxWidth: "min(180px, 36vw)", colorScheme: "dark" }}
+      onChange={(e) => {
+        if (!scanChoices.some(({ run }) => run === e.currentTarget.value)) return;
+        const url = new URL(window.location.href);
+        url.searchParams.set("run", e.currentTarget.value);
+        url.hash = "/mission";
+        window.location.assign(url.href);
+      }}>
+      <option value="" disabled>Choose a scan</option>
+      {scanChoices.map(({ run, name }) => <option key={run} value={run}>{name}</option>)}
+    </select>
+  ) : null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -151,7 +197,7 @@ export default function App() {
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }}
       onDrop={onDrop}
     >
-      <BrandBar tab={tab} />
+      <BrandBar tab={tab} picker={picker} />
       <main className="main" id="main">
         <Suspense fallback={<div className="empty"><p>Loading view...</p></div>}>{body}</Suspense>
       </main>
