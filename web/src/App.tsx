@@ -108,7 +108,10 @@ export default function App() {
             featured.push({ run: row.run, name });
           }
         }
-        setScanChoices([...featured, ...local.map((run) => ({ run, name: "Local scan · " + run.split("/")[2] }))]);
+        const publicBoeing = { run: "open-public-boeing", name: "Boeing 787-10 · public replay" };
+        const savedJobs = local.map((run) => ({ run, name: "Local scan · " + run.split("/")[2] }));
+        setScanChoices([...(isLocal && !featured.some((scan) => scan.run === "./featured/b787_final/") ? [publicBoeing] : []),
+          ...featured, ...savedJobs, { run: "start-new-scan", name: "Start a new scan…" }]);
         if (!requested && !useStore.getState().run) {
           const first = featured[0];
           if (first) void loadFromUrl(first.run, first.name);
@@ -123,9 +126,12 @@ export default function App() {
     <select aria-label="Choose a scan" title="Choose a scan" value={scanChoices.some(({ run }) => run === choice) ? choice : ""}
       style={{ maxWidth: "min(180px, 36vw)", colorScheme: "dark" }}
       onChange={(e) => {
-        if (!scanChoices.some(({ run }) => run === e.currentTarget.value)) return;
+        const value = e.currentTarget.value;
+        if (!scanChoices.some(({ run }) => run === value)) return;
+        if (value === "start-new-scan") { window.location.assign("/upload"); return; }
+        if (value === "open-public-boeing") { window.location.assign("https://hangar-scan-eight.vercel.app/"); return; }
         const url = new URL(window.location.href);
-        url.searchParams.set("run", e.currentTarget.value);
+        url.searchParams.set("run", value);
         url.hash = "/mission";
         window.location.assign(url.href);
       }}>
